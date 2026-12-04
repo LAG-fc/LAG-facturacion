@@ -1,10 +1,13 @@
-// facturas.js — Pantalla «Factura» (v10.0): una OC y un período.
+// facturas.js — Pantalla «Factura» (v10.1): una OC y un período.
 //   · Tabla de facturación: cantidades del Excel de despachos que está en Drive, precios e IVA de la OC.
 //     «Copiar tabla» la copia para pegarla en Excel o tenerla a mano al hacer la factura en ARCA.
 //   · Factura de ARCA: se carga el PDF, se lee (tipo, número, fecha, neto, IVA, total) y se controla contra la tabla.
 //     Al guardarla:
 //       1) el PDF se guarda en Mi unidad / OC-<año> / <Cliente> / <MES> / <período> (con el número de OC en el nombre);
 //       2) se agrega una fila nueva en la planilla de Facturación (Grupo L: 1.ª hoja; Cook Master: 2.ª hoja).
+//   · «En la planilla de Facturación»: las filas de esta OC y período que ya están en la planilla, las haya cargado quien
+//     sea (cruce.js). Si otra persona ya la facturó, se muestra eso en vez del lugar para cargar el PDF, y antes de
+//     guardar otra factura para el mismo período se pregunta.
 (() => {
   "use strict";
   const A = window.App, P = window.Period, O = window.OcParse, F = window.Flujo, FP = window.FactParse, U = window.UnidadesStore, $ = (id) => document.getElementById(id);
@@ -16,6 +19,13 @@
   let aviso = "";                                                     // error que se muestra una vez, después de volver a dibujar
   const Dt = () => window.Datos;
   const hojaTxt = (c) => (c === "grupol" ? "hoja de Grupo L" : "hoja de Cook Master");
+  const hhmm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  const nros = (fs) => fs.map((f) => f.numero + (f.tipo ? " " + f.tipo : "")).join(" y ");
+  // Enlace a una fila de la planilla
+  function urlFila(f) {
+    const u = String((Dt().planilla() || {}).url || "").split("#")[0];
+    return u ? u + "#gid=" + f.gid + "&range=A" + f.fila : "";
+  }
 
   // ---------------------------------------------------------------- pantalla
   function render() {
@@ -95,8 +105,31 @@
     const today = new Date(), list = Dt().units().filter((x) => x.started && x.key !== u.key && !x.progreso.completa);
     return list.find((x) => F.esActual(x, today)) || list[0] || null;
   }
+  // Filas de la planilla de Facturación de esta OC y período (de quien sea)
+  function planillaBox(u) {
+    const H = u.hoja, ep = Dt().estadoPlanilla(), cuando = ep.at ? " <small>(leída a las " + hhmm(ep.at) + ")</small>" : "";
+    if (!H) return ep.error === "puente" ? '<p class="hint">Para ver si otra persona ya cargó esta factura en la planilla, hay que actualizar el puente de Google a la versión 7 (INSTRUCCIONES-PUENTE.txt).</p>' : "";
+    if (!H.filas.length) return '<p class="hint hoja-vacia">' + ICON("sheet") + "En la planilla de Facturación no hay filas de esta OC y período" + cuando + ".</p>";
+    const fe = (x) => (x ? x.d + "/" + x.m + "/" + x.y : "");
+    return '<div class="hoja-box"><p class="hoja-tit">' + ICON("sheet") + "En la planilla de Facturación" + cuando + '</p><ul class="hoja-list">' +
+      H.filas.map((f) => {
+        const baja = H.anuladas.includes(f), cls = baja ? "anulada" : f.esNC ? "nc" : "activa", url = urlFila(f);
+        return '<li class="' + cls + '"><div class="hl-top"><b>N.º ' + esc(f.numero + (f.tipo ? " " + f.tipo : "")) + "</b><span>" + esc(fe(f.fecha)) + '</span><b class="hl-tot">' + (f.total !== null ? (f.total < 0 ? "− " : "") + money(Math.abs(f.total)) : "") + "</b></div>" +
+          '<div class="hl-desc">' + esc(f.descripcion) + "</div>" +
+          '<div class="hl-pie">' + (baja ? '<span class="tag bad">anulada con NC</span>' : f.esNC ? '<span class="tag">nota de crédito</span>' : '<span class="tag ok">vigente</span>') +
+          (f.estado ? '<span class="tag">' + esc(f.estado) + "</span>" : "") +
+          (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">hoja ' + esc(f.hoja) + ", fila " + esc(f.fila) + "</a>" : "<span>hoja " + esc(f.hoja) + ", fila " + esc(f.fila) + "</span>") + "</div></li>";
+      }).join("") + "</ul></div>";
+  }
+  // Botón para seguir con la próxima OC sin facturar (o volver al inicio)
+  function nextBtn(u) {
+    const next = siguiente(u);
+    return next ? '<button type="button" class="btn primary" data-go="factura" data-unit="' + esc(next.key) + '">Siguiente: OC ' + esc(next.oc.numero) + " · " + esc(P.text(next.periodo) + "/" + next.periodo.month) + ICON("arrow") + "</button>"
+      : '<button type="button" class="btn secondary" data-go="inicio">' + ICON("home") + "Volver al inicio</button>";
+  }
   function invoiceHtml(u, bill) {
-    const e = u.estado || {}, f = e.factura;
+    const e = u.estado || {}, f = e.factura, H = u.hoja, pr = u.progreso;
+    const yaFacturada = !!(H && H.estado === "facturada");
     let h = "<h3>" + ICON("file") + "Factura de ARCA</h3>";
     if (pending) {
       const inv = pending.inv, chk = F.checkInvoice(inv, bill, u.cliente);
@@ -105,30 +138,38 @@
         (chk.ok ? (chk.sinTabla ? "" : '<p class="badge good">✔ El total coincide con la tabla de facturación.</p>') : chk.notes.map((n) => '<p class="badge warn">⚠ ' + esc(n) + "</p>").join("")) +
         '<label class="field">Descripción para la planilla<input type="text" class="desc-input" id="invDesc" maxlength="160" value="' + esc(pending.desc) + '"></label>' +
         '<p class="hint" style="margin-top:10px">Al guardar: el PDF va a <b>Mi unidad / ' + esc(P.folderPath(u.cliente, u.periodo)) + "</b> y se agrega una fila nueva en la planilla de Facturación (" + hojaTxt(u.cliente) + ").</p>" +
+        (yaFacturada ? '<p class="badge warn">⚠ Según la planilla, esta OC y período ya tiene la factura N.º ' + esc(nros(H.activas)) + " (" + money(H.total) + "). Guardá esta solo si es una nota de crédito o un reemplazo.</p>" : "") +
         '<ol class="steps-run" id="invSteps" hidden></ol><p class="err" id="invErr" role="alert"></p>' +
         '<div class="row-btns"><button type="button" class="btn primary big" id="invSave">' + ICON("check") + "Guardar factura</button>" +
         '<button type="button" class="btn secondary" id="invOther">Elegir otro archivo</button>' +
-        (f ? '<button type="button" class="btn ghost" id="invCancel">Cancelar</button>' : "") + "</div>";
+        (f || yaFacturada ? '<button type="button" class="btn ghost" id="invCancel">Cancelar</button>' : "") + "</div>" + planillaBox(u);
       return h;
     }
     if (f && !replacing) {
-      const fila = e.planilla && e.planilla.fila, next = siguiente(u);
-      h += invGrid(f) + '<div class="files-list">' +
+      const fila = e.planilla && e.planilla.fila, falta = !fila || pr.boton === "fila";
+      h += (pr.aviso ? '<p class="badge warn">⚠ ' + esc(pr.aviso) + "</p>" : "") + invGrid(f) + '<div class="files-list">' +
         (f.url ? '<a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + ICON("folder") + "Ver la factura en Drive (" + esc(f.nombre || "") + ")</a>" : "") +
         (fila ? '<a href="' + esc(e.planilla.url || "#") + '" target="_blank" rel="noopener">' + ICON("sheet") + "Planilla de Facturación: hoja " + esc(e.planilla.hoja) + ", fila " + esc(e.planilla.fila) + (e.planilla.duplicada ? " (ya estaba cargada)" : "") + "</a>"
           : '<span class="warn-txt">' + ICON("alert") + "Falta la fila en la planilla de Facturación.</span>") + "</div>" +
         '<ol class="steps-run" id="invSteps" hidden></ol><p class="err" id="invErr" role="alert">' + esc(aviso) + '</p><div class="row-btns">' +
-        (fila ? "" : '<button type="button" class="btn primary" id="invRowRetry">' + ICON("sheet") + "Agregar la fila a la planilla</button>") +
-        (fila && next ? '<button type="button" class="btn primary" data-go="factura" data-unit="' + esc(next.key) + '">Siguiente: OC ' + esc(next.oc.numero) + " · " + esc(P.text(next.periodo) + "/" + next.periodo.month) + ICON("arrow") + "</button>" : "") +
-        (fila && !next ? '<button type="button" class="btn secondary" data-go="inicio">' + ICON("home") + "Volver al inicio</button>" : "") + "</div>" +
+        (H && H.localAnulada && !yaFacturada ? '<button type="button" class="btn primary" id="invNueva">' + ICON("upload") + "Cargar la factura nueva</button>" : "") +
+        (falta && !(H && H.localAnulada) ? '<button type="button" class="btn primary" id="invRowRetry">' + ICON("sheet") + "Agregar la fila a la planilla</button>" : "") +
+        (pr.completa ? nextBtn(u) : "") + "</div>" +
+        '<div class="row-btns"><button type="button" class="link-btn" id="invReplace">Cargar otra factura para este período (nota de crédito o reemplazo)</button></div>' + planillaBox(u);
+      return h;
+    }
+    if (yaFacturada && !replacing) {                    // la cargó otra persona (o se cargó a mano en la planilla)
+      h += '<p class="badge good">✔ Esta OC y período ya está facturada en la planilla de Facturación: N.º ' + esc(nros(H.activas)) + " · " + money(H.total) + ".</p>" +
+        planillaBox(u) + '<div class="row-btns">' + nextBtn(u) + "</div>" +
         '<div class="row-btns"><button type="button" class="link-btn" id="invReplace">Cargar otra factura para este período (nota de crédito o reemplazo)</button></div>';
       return h;
     }
     const enCarpeta = Dt().facturasEnCarpeta(u);
     h += '<label class="dropzone" id="invDrop"><svg class="i big"><use href="#i-upload"/></svg><strong>Cargá la factura (PDF de ARCA)</strong><small>Tocá acá o arrastrá el archivo. Se lee el número, la fecha y los importes.</small><input type="file" id="invFile" accept="application/pdf,.pdf" hidden></label><p class="err" id="invErr" role="alert"></p>';
     if (enCarpeta.length) h += '<p class="hint">En la carpeta de la OC ya hay: ' + esc(enCarpeta.map((x) => x.label + " " + x.short).join(" · ")) + ".</p>";
+    if (H && H.estado === "anulada" && !f) h += '<p class="badge warn">⚠ Según la planilla, la factura N.º ' + esc(nros(H.anuladas)) + " de este período se anuló con una nota de crédito: falta cargar la nueva.</p>";
     if (replacing) h += '<div class="row-btns"><button type="button" class="btn ghost" id="invCancel">Cancelar</button></div>';
-    return h;
+    return h + planillaBox(u);
   }
   function invGrid(f) {
     const nro = f.nro || (f.pv && f.numero ? f.pv + "-" + f.numero : "?");
@@ -167,6 +208,7 @@
       if (!(await A.askConfirm("¿Cargar otra factura para este período? La fila anterior de la planilla y el archivo en Drive NO se borran; la nueva queda como la factura del período.", "Cargar otra", "Cancelar"))) return;
       pending = null; replacing = true; render();
     });
+    const nueva = $("invNueva"); if (nueva) nueva.addEventListener("click", () => { pending = null; replacing = true; render(); });
     const retry = $("invRowRetry"); if (retry) retry.addEventListener("click", async () => {
       if (busy) return;
       if (!A.bridgeReady()) { $("invErr").textContent = "Configurá el puente a Google en Ajustes."; return; }
@@ -212,8 +254,12 @@
     err.textContent = "";
     if (!A.bridgeReady()) { err.textContent = "Configurá el puente a Google en Ajustes para guardar la factura en Drive y en la planilla."; return; }
     const desc = ($("invDesc").value || "").trim() || F.descripcion(u);
-    const chk = F.checkInvoice(inv, bill, u.cliente);
+    const chk = F.checkInvoice(inv, bill, u.cliente), H = u.hoja;
     if (!chk.ok && !(await A.askConfirm("Ojo:\n• " + chk.notes.join("\n• ") + "\n\n¿Guardar la factura igual?", "Guardar igual", "Revisar"))) return;
+    // ¿Ya la facturó otra persona? (la misma factura no se duplica: el puente la reconoce por número, tipo y total)
+    const misma = H && H.activas.some((x) => String(+x.numero) === String(Number(inv.numero)));
+    if (H && H.estado === "facturada" && !misma && inv.sign >= 0 &&
+      !(await A.askConfirm("Según la planilla de Facturación, esta OC y período ya tiene la factura N.º " + nros(H.activas) + " (" + money(H.total) + ").\n\n¿Guardar también esta factura? Hacelo solo si es un reemplazo.", "Guardar igual", "Cancelar"))) return;
     busy = true; $("invSave").disabled = true; $("invOther").disabled = true;
     const step = stepsUi();
     const fact = { nro: inv.pv + "-" + inv.numero, numero: inv.numero, pv: inv.pv, code: inv.code || "", tipo: FP.planillaTipo(inv.code, inv.asociado) || inv.letter || "", kind: inv.kind || "", fecha: inv.date, date: inv.date,
@@ -247,6 +293,7 @@
       const r = await window.Puente.call({ action: "planillaAgregar", cliente: u.cliente, bloque: { anio: u.periodo.year, mes: u.periodo.month }, fila });
       await U.update(u.key, { planilla: { hoja: r.hoja, fila: r.fila, url: r.url, duplicada: !!r.duplicada, numero: fila.numero, tipo: fila.tipo, total: fila.total } });
       s.ok("Planilla: hoja " + r.hoja + ", fila " + r.fila + (r.duplicada ? " (ya estaba cargada: no se duplicó)" : ""));
+      setTimeout(() => Dt().leerPlanilla(), 1500);                    // para ver la fila nueva junto con las de los demás
     } catch (e) { s.bad("No se pudo agregar la fila en la planilla: " + (e.message || e)); throw e; }
   }
 

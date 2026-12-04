@@ -1,5 +1,35 @@
-FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.0
+FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.1
 =====================================================
+
+NOVEDADES v10.1 · LA PÁGINA LEE LA PLANILLA DE FACTURACIÓN Y LA CRUZA CON LAS OC
+- Ahora la página lee las filas de la planilla de Facturación (las dos hojas: HERNAN BRUSSA y LAG PANIFICADOS) y las
+  cruza con las OC y períodos. Así ve también las facturas que cargaron OTRAS PERSONAS a mano en la planilla.
+  · Una OC y período cuenta como facturada si en la planilla hay una factura vigente para ella, la haya cargado quien sea.
+  · Se reconocen las descripciones como se escriben a mano: «Cook Master OC 94588 (29 al 30/11) Alcaida Camp»,
+    «Grupo L (sem 16 al 21/11)», «(1/10 al 31/10)», «(11.3 AL 31.3)», «(30 y 31/5)», «(13 al 18)», «(Abril)», etc.
+    Una factura del mes entero cuenta para las dos quincenas.
+  · Las notas de crédito («NC FC22», «NC eA2»…) anulan la factura que nombran: si una factura se anuló y todavía no
+    está la nueva, el período vuelve a quedar pendiente.
+  · Si una factura cargada desde la página después se anula con NC, o su fila ya no está en la planilla, la página
+    lo avisa.
+- INICIO: el anillo y la lista cuentan lo que dice la planilla. Abajo del resumen dice a qué hora se leyó la planilla.
+  La planilla se vuelve a leer al tocar «Buscar OC en Drive», al entrar a una pantalla (si pasaron más de 2 minutos)
+  y después de cargar una factura.
+- PANTALLA «FACTURA»: nueva sección «En la planilla de Facturación» con las filas de esa OC y período (vigente, anulada
+  con NC, nota de crédito), cada una con el enlace a su fila. Si otra persona ya la facturó, en lugar del lugar para
+  cargar el PDF dice «Esta OC y período ya está facturada…». Si igual cargás otra factura para ese período, la
+  página avisa y pregunta antes de guardarla (para no duplicar).
+- ⚠ OBLIGATORIO para que funcione el cruce: ACTUALIZAR EL PUENTE DE GOOGLE a la versión 7 (puente-google/Codigo.gs).
+  Son los pasos de siempre de INSTRUCCIONES-PUENTE.txt, «ACTUALIZAR EL PUENTE QUE YA TENÉS»: pegar el código nuevo,
+  volver a poner tu clave en la línea CLAVE, guardar y publicar una "Nueva versión" (Implementar > Gestionar
+  implementaciones > lápiz > Nueva versión). El paso 7 (permisos) no hace falta: no pide permisos nuevos.
+  Después, Ajustes > "Probar conexión" tiene que decir "puente v7".
+  Mientras tengas el puente v6, la página anda igual que la v10.0 y en el inicio aparece un aviso amarillo.
+- El puente SOLO LEE la planilla para el cruce: no cambia ni borra ninguna fila.
+- No hace falta tocar las reglas de Firebase.
+- Archivo NUEVO: cruce.js.
+- Archivos CAMBIADOS: puente-google/Codigo.gs, puente-google/INSTRUCCIONES-PUENTE.txt, index.html, styles.css,
+  app.js, drive.js, flujo.js, facturas.js, inicio.js, sw.js, CLAUDE.md, LEEME-PUBLICAR.txt.
 
 NOVEDADES v10.0 · PÁGINA NUEVA, MÁS SIMPLE: SOLO DRIVE Y FACTURAS
 - SE QUITÓ el escaneo de remitos (cámara, recorte, filtros, "Guardar remitos", PDF guardados y la tabla de

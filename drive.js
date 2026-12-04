@@ -1,10 +1,13 @@
-// drive.js — Conexión con Google Drive a través del puente (Apps Script) y datos leídos de Drive (v10.0).
+// drive.js — Conexión con Google Drive a través del puente (Apps Script) y datos leídos de Drive (v10.1).
 //   · window.Puente: llamadas al puente ({key, action, ...} por POST, texto plano para evitar la verificación CORS).
 //   · window.Datos: al abrir la página lee "Compartido conmigo / Facturacion / <Mes> / <Cliente>" del mes anterior,
 //     el actual y el siguiente: las OC (PDF) y los Excel de despachos de Cook Master y de Grupo L. Los archivos se
 //     guardan en el dispositivo (IndexedDB) y solo se bajan los nuevos o los que cambiaron.
 //     Arma las "unidades de facturación" (OC + período) con su progreso (flujo.js) y mira qué facturas ya están
 //     guardadas en Mi unidad / OC-<año> (acción "carpetas" del puente).
+//   · Lee también las filas de la planilla de Facturación (acción "planillaLeer", puente v7) para cruzarlas con las OC
+//     (cruce.js): así se ve lo que cargaron otras personas. Se vuelve a leer al entrar a una pantalla si pasaron más de
+//     2 minutos, y después de agregar una fila.
 (() => {
   "use strict";
   const A = window.App, P = window.Period, O = window.OcParse, F = window.Flujo, G = window.GrupoL, U = window.UnidadesStore, $ = (id) => document.getElementById(id);
@@ -87,6 +90,7 @@
   const clientAliases = () => jget("ocClientAliases", {}) || {};
   const workbooks = new Map();                                 // id del Excel de Cook Master -> libro leído
   let busy = false, lastError = "", log = [];
+  let hojaBusy = false, hojaError = "";                       // lectura de la planilla de Facturación
 
   const mesesALeer = (d) => { d = d || new Date(); return [-1, 0, 1].map((k) => { const x = new Date(d.getFullYear(), d.getMonth() + k, 1); return { anio: x.getFullYear(), mes: x.getMonth() + 1 }; }); };
   function setChip(cls, text) { const b = $("syncBtn"); b.className = "sync-chip " + (cls || ""); $("syncText").textContent = text; }
@@ -224,6 +228,8 @@
       state.meses = meses; state.planilla = r.planilla || null; state.at = Date.now();
       if (r.planilla && r.planilla.error) say("Planilla de Facturación: " + r.planilla.error, "bad-line");
       persist(); A.emit("datos");
+      say("Leyendo la planilla de Facturación…");
+      await leerPlanilla({ say: true });
       await syncCarpetas();
       say("Listo: Drive leído a las " + fmtHora(state.at) + ".", "ok-line");
     } catch (e) {
@@ -247,8 +253,30 @@
     } catch (e) { say("Carpetas de las OC: " + (e.message || e), "bad-line"); }
   }
 
+  // ================================================================ planilla de Facturación (lo que cargaron todos)
+  // state.hoja: {at, hojas: [{nombre, indice, gid, filas}]}. opts.siVieja: solo si la lectura anterior tiene más de esos ms.
+  async function leerPlanilla(opts) {
+    opts = opts || {};
+    if (!A.bridgeReady() || hojaBusy) return;
+    if (opts.siVieja && state.hoja && Date.now() - state.hoja.at < opts.siVieja) return;
+    if (opts.siVieja && hojaError === "puente") return;                     // puente viejo: no insistir en cada pantalla
+    hojaBusy = true; A.emit("drive:hoja", true);
+    try {
+      const r = await call({ action: "planillaLeer" }, 90000);
+      state.hoja = { at: Date.now(), hojas: r.hojas || [] };
+      if (r.planilla && r.planilla.url) state.planilla = Object.assign({}, state.planilla, r.planilla);
+      hojaError = ""; persist();
+      const n = state.hoja.hojas.reduce((t, h) => t + h.filas.length, 0);
+      if (opts.say) say("Planilla de Facturación: " + n + " filas leídas (" + state.hoja.hojas.map((h) => h.nombre).join(", ") + ").", "ok-line");
+    } catch (e) {
+      hojaError = /versi[oó]n anterior/i.test(e.message || "") ? "puente" : (e.message || String(e));
+      if (opts.say) say(hojaError === "puente" ? "Planilla de Facturación: para cruzarla con las OC hay que actualizar el puente a la versión 7 (INSTRUCCIONES-PUENTE.txt)." : "Planilla de Facturación: " + hojaError, "bad-line");
+    } finally { hojaBusy = false; A.emit("drive:hoja", false); A.emit("datos"); }
+  }
+  const estadoPlanilla = () => ({ at: (state.hoja && state.hoja.at) || 0, busy: hojaBusy, error: hojaError });
+
   // ================================================================ unidades de facturación
-  const ctx = { workbook, weeklies };
+  const ctx = { workbook, weeklies, filasPlanilla: () => state.hoja || null };
   function scanForFlujo() {
     return { meses: state.meses.map((m) => ({ anio: m.anio, mes: m.mes, clientes: { cookmaster: { ocs: ((m.clientes || {}).cookmaster || {}).ocs || [] }, grupol: { ocs: ((m.clientes || {}).grupol || {}).ocs || [], semanas: ((m.clientes || {}).grupol || {}).semanas || [] } } })) };
   }
@@ -277,10 +305,12 @@
   chipIdle();
   const ready = loadWorkbooks().then(() => A.emit("datos"));
   A.on("unlock", () => { ready.then(() => sync()); });
+  // Al entrar a una pantalla, la planilla se vuelve a leer si la lectura anterior tiene más de 2 minutos
+  A.on("view", () => { if (!busy && state.at) leerPlanilla({ siVieja: 120000 }); });
 
   window.Datos = {
     sync, syncCarpetas, units, unitByKey, ctx, state: () => state, busy: () => busy, error: () => lastError, log: () => log,
     ocById, ocByNumber, allOcs, setAjuste, aliases, setAlias(rowKey, itemDesc) { const a = aliases(); a[rowKey] = O.keyOf(itemDesc); jset("ocAliases", a); A.emit("datos"); },
-    carpetaDe, facturasEnCarpeta, workbook, weeklies, planilla: () => state.planilla
+    carpetaDe, facturasEnCarpeta, workbook, weeklies, planilla: () => state.planilla, leerPlanilla, estadoPlanilla
   };
 })();

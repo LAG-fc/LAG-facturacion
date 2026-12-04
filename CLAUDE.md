@@ -9,6 +9,8 @@ This is a static PWA called "Facturación LAG" (formerly "Escáner de remitos"),
 1. **Read Google Drive** (through the Apps Script bridge): the OCs (PDF) and the despachos Excels in `Compartido conmigo/Facturacion/<Mes>/<Cliente>`, for the previous, current and next month.
 2. **Load invoices:** for each OC + billing period, show the billing table (quantities from the despachos Excel, prices/IVA from the OC). The user uploads the ARCA invoice PDF; the app parses it, checks it against the table, saves it to `Mi unidad/OC-<año>/<Cliente>/<MES>/<período>` (`Period.folderPath`/`periodFolder`: "1ª quincena (1 al 15)", "Semana 16 al 21"; all OCs of the period share the folder, file names carry the OC number) and appends a row to the "Facturación" Google Sheet (Grupo L → 1st sheet, Cook Master → 2nd sheet).
 
+Since v10.1 the app also **reads the Facturación sheet** (bridge v7 `planillaLeer`) and crosses its rows with the OCs (`cruce.js`), because other people load invoices there by hand: a period counts as billed if the sheet has a live invoice for it, whoever loaded it.
+
 It bills two clients:
 
 - **Cook Master:** several OCs per month (one per site: CC, CS/Penal, La Plata, UP 59, UP 60, Alcaidía, others), billed per quincena on the 15th and the last day. One monthly "Despachos" Excel.
@@ -18,8 +20,8 @@ Removed in v10.0 (all in git history before the v10.0 commit if ever needed): re
 
 Two screens, hash-routed:
 
-- **Inicio** (`#inicio`, `inicio.js`): the period to bill today for each client (`Flujo.periodoActual`), a ring with how many invoices of that period are in the sheet, "Buscar OC en Drive", a link to the Facturación sheet, then the OCs grouped by month with one row per period and its button («Cargar factura», «Agregar a la planilla», «Ver»). Filters: Ahora (`Flujo.esActual`) / Pendientes / Todas, and by client.
-- **Factura** (`#factura/<encodeURIComponent(unit key)>`, `facturas.js`): header with steps, billing table (sede/sheet pick for Cook Master, IVA selects, unmatched products, "Copiar tabla"), and the invoice card (dropzone → parsed invoice with checks → «Guardar factura» → links, retry-row button, «Siguiente: OC …»).
+- **Inicio** (`#inicio`, `inicio.js`): the period to bill today for each client (`Flujo.periodoActual`), a ring with how many invoices of that period are in the sheet, when the sheet was read (and a warning `#homeAviso` if the bridge is older than v7), "Buscar OC en Drive", a link to the Facturación sheet, then the OCs grouped by month with one row per period and its button («Cargar factura», «Agregar a la planilla», «Ver»). Filters: Ahora (`Flujo.esActual`) / Pendientes / Todas, and by client.
+- **Factura** (`#factura/<encodeURIComponent(unit key)>`, `facturas.js`): header with steps, billing table (sede/sheet pick for Cook Master, IVA selects, unmatched products, "Copiar tabla"), and the invoice card (dropzone → parsed invoice with checks → «Guardar factura» → links, retry-row button, «Siguiente: OC …»). Below it, «En la planilla de Facturación» lists the sheet rows of that unit (live, cancelled by NC, credit notes) with links to the row. If someone else already billed it, the card says so instead of showing the dropzone, and saving another invoice for that period asks first.
 
 Technical constraints:
 
@@ -59,7 +61,7 @@ Then run the Firebase emulators (auth on 9099, firestore on 8080) with `firestor
 
 ### Script loading and globals
 
-`index.html` loads every script with plain `<script>` tags, in dependency order (firebase-sdk, firebase-config, auth, period, pdfcrypt, pdftext, ocparse, factparse, xlsx, despachos, grupol, flujo, app, unidades-store, drive, facturas, inicio). Modules talk only through `window` globals, so a new file must:
+`index.html` loads every script with plain `<script>` tags, in dependency order (firebase-sdk, firebase-config, auth, period, pdfcrypt, pdftext, ocparse, factparse, xlsx, despachos, grupol, cruce, flujo, app, unidades-store, drive, facturas, inicio). Modules talk only through `window` globals, so a new file must:
 
 - get a `<script>` tag in the right position in `index.html`;
 - be added to `FILES` in `sw.js`.
@@ -68,16 +70,22 @@ There are two kinds of modules.
 
 - **Pure, DOM-free modules**, wrapped as `(function (root) { ... })(typeof self !== "undefined" ? self : this)`:
   - Ending: `if (typeof module === "object" && module.exports) module.exports = api; else root.X = api;`
-  - Global names: `Period`, `PdfCrypt`, `PdfText`, `OcParse`, `FactParse`, `Xlsx`, `Despachos`, `GrupoL`, `Flujo`.
+  - Global names: `Period`, `PdfCrypt`, `PdfText`, `OcParse`, `FactParse`, `Xlsx`, `Despachos`, `GrupoL`, `Cruce`, `Flujo`.
   - Dependencies between them use `require` in Node and `root.X` in the browser.
   - `period.js`: quincenas (`quincena`, `quincenaActual`: days 15–29 → 1st quincena, last day to the 14th → 2nd), Grupo L weeks (`semanaActual`, `splitByMonth`), `range`, `id`, `text`, `folderPath`/`periodFolder`, `MESES`.
   - `grupol.js`: `parseWeekly` reads a weekly Excel (header "FECHA: DEL dd/mm/aaaa AL dd/mm/aaaa", file name, or delivery dates). `corregir` fixes the typo of month-crossing weeks ("DEL 30/12 AL 05/12" → 30/11). `VERSION` is stored in each parse (`v`); bump it when the parser changes, so `drive.js` re-parses the cached weeklies.
+  - `cruce.js` (v10.1) crosses the Facturación sheet rows with the units. The sheet is written by hand by several people, so it is parsed loosely:
+    - `leerFila`: client and OC from the description («Cook Master OC 94588 (29 al 30/11) Alcaida», «Cook Master 86592 (…)», «Grupo L (sem 16 al 21/11)»; Grupo L rows have no OC number). Importes may be numbers or text («$ -435.852,80»).
+    - `periodoDe`: the period written in the description («16 al 30/11», «1/10 al 31/10», «11.3 AL 31.3», «30 y 31/5», «7 al8/7», «13 al 18» (month from the row date), «10/10», «(Abril)»). Year and missing months come from the row date. `limpiar` first drops OC numbers, invoice numbers, «UP 59», «N° 37».
+    - `unidadesDe`: a row goes to every unit (same client; same OC for Cook Master) whose period it covers by at least half; otherwise to the one it overlaps most. So «29 al 30/11» → 16–30/11, and a whole-month invoice → both quincenas. Cook Master rows without a period go to the latest unit of that OC that ended on or before the row date (≤ 60 days).
+    - Credit notes: «NC FC22» / «NC FC 6» / «NC eA2» cancel invoice A 22 / A 6 / eA 2 **in the same sheet** (each sheet is one issuer: "HERNAN BRUSSA" = Panificación Grand Bourg, "LAG PANIFICADOS" = LAG SRL; both sheets can hold Cook Master rows). An invoice is cancelled when its NCs add up to ≥ 98 % of it; negative rows without «NC …» cancel an invoice of the same amount in the unit.
+    - `cruzar(units, hojas, leida, hoy)` sets `u.hoja = {leida, filas, activas, anuladas, estado: "facturada" | "anulada" | "sin", total, local, localAnulada}` (`local`: the row of the invoice loaded from the app, by number, type and total).
   - `flujo.js` is the billing logic:
-    - Units (OC + period, key `cliente|oc|YYYY-MM-DD_YYYY-MM-DD`): `units(scan, estados, today, ctx)`, `periodsFor`, `esActual`, `periodoActual`. With `ctx`, each unit gets `excel: {ok, texto}`. A Grupo L week piece that ended with no deliveries, while its Excel week has deliveries on other days (`despachos().vacia`), is skipped unless it has saved state.
-    - `despachos()` (Cook Master sheet per sede, Grupo L weeklies of the month or, for month-crossing weeks, the neighbor month: `semanasDe`), `qtyByItem`, `quantities` (Excel only), `billing`, `checkInvoice` (`sinTabla` when there is no table to compare), `descripcion` (sheet text), `filaPlanilla`, `progress` (steps `excel` and `factura`; `completa` = factura saved and sheet row written).
+    - Units (OC + period, key `cliente|oc|YYYY-MM-DD_YYYY-MM-DD`): `units(scan, estados, today, ctx)`, `periodsFor`, `esActual`, `periodoActual`. With `ctx`, each unit gets `excel: {ok, texto}`; with `ctx.filasPlanilla()` (`{at, hojas}`), `Cruce.cruzar` runs before `progress`. A Grupo L week piece that ended with no deliveries, while its Excel week has deliveries on other days (`despachos().vacia`), is skipped unless it has saved state.
+    - `despachos()` (Cook Master sheet per sede, Grupo L weeklies of the month or, for month-crossing weeks, the neighbor month: `semanasDe`), `qtyByItem`, `quantities` (Excel only), `billing`, `checkInvoice` (`sinTabla` when there is no table to compare), `descripcion` (sheet text), `filaPlanilla`, `progress` (steps `excel` and `factura`; returns `completa`, `boton` (`ver` | `fila` | `cargar`) and `aviso`). The factura step is done if the sheet has a live invoice for the unit, or if it was loaded from the app with a sheet row and the sheet was not read since (2-minute margin over `estado.actualizado`). It goes back to pending if a later read shows the app's invoice cancelled by an NC (`localAnulada`) or missing from the sheet.
 - **UI controllers**, as arrow IIFEs that touch the DOM:
   - `app.js` (`window.App`): settings (localStorage `settings`: only `bridgeUrl`, `bridgeKey`; older keys are deleted on load), hash navigation (`App.go(view, arg)`, `#inicio`, `#factura/<key>`; unknown hashes such as the old `#remitos` go to inicio), `askConfirm`/`showMessage`/`toast`, an event bus (`App.on/emit`: `unlock`, `view`, `datos`, `settings`, `drive:*`), install button, SW registration, `blobToBase64`/`b64ToBytes`. Any element with `data-go` (+ `data-unit`) navigates. It starts everything on `DOMContentLoaded` + `LAGAuth.onUnlock`.
-  - `drive.js`: `window.Puente.call({action, ...})` / `Puente.subir` (pings first, refuses bridge < 6) and `window.Datos` (Drive scan of the previous, current and next month; OC records, Cook Master workbooks, Grupo L weeklies; `Datos.units()` memoized 60 s and cleared on `datos`; `carpetaDe`, `facturasEnCarpeta`, `planilla()`). Downloaded files are cached in IndexedDB `lag-drive`; the scan result in localStorage `datosDrive`.
+  - `drive.js`: `window.Puente.call({action, ...})` / `Puente.subir` (pings first, refuses bridge < 6) and `window.Datos` (Drive scan of the previous, current and next month; OC records, Cook Master workbooks, Grupo L weeklies; `Datos.units()` memoized 60 s and cleared on `datos`; `carpetaDe`, `facturasEnCarpeta`, `planilla()`). `Datos.leerPlanilla({siVieja})` calls `planillaLeer` and stores `state.hoja = {at, hojas}`: during `sync`, on every `view` if the last read is older than 2 minutes, and 1.5 s after adding a row. `Datos.estadoPlanilla()` → `{at, busy, error}`; `error: "puente"` means the bridge is older than v7 (then the app works as v10.0, without crossing). Emits `drive:hoja`. Downloaded files are cached in IndexedDB `lag-drive`; the scan result in localStorage `datosDrive`.
   - `unidades-store.js` (`window.UnidadesStore`): per-unit state. Local copy + Firestore `usuarios/{uid}/unidades/{key}`. v10.0 writes only `cliente`, `oc`, `periodo`, `factura`, `planilla`; `FIELDS` still lists the older fields (`confirmacion`, `remitos`, `pdf`, `envio`, `mail`, `wpp`, `sinRemitos`…) so old data keeps syncing.
   - `facturas.js` (the Factura view, `#factMain`): `saveInvoice` → `Puente.subir({tipo: "factura"})` → `UnidadesStore.update(key, {factura, planilla: {fila: 0}})` → `addRow` (`planillaAgregar`) → `UnidadesStore.update(key, {planilla})`. If Drive fails, the parsed invoice stays for a retry; if the sheet fails, the view shows the error and a retry button.
   - `inicio.js`: the Inicio view.
@@ -92,23 +100,23 @@ There are two kinds of modules.
 Per device, in `localStorage`:
 
 - `settings`: `bridgeUrl`, `bridgeKey`. Keep these key names: devices already have the bridge configured.
-- `datosDrive` (Drive scan), `ocAjustes` (per-OC sede, Excel sheet, IVA overrides), `ocAliases` (Excel product name → OC product), `ocClientAliases` (delivery place → sede), `unidades` (local copy of unit states).
+- `datosDrive` (Drive scan, including `hoja`: the last read of the Facturación sheet), `ocAjustes` (per-OC sede, Excel sheet, IVA overrides), `ocAliases` (Excel product name → OC product), `ocClientAliases` (delivery place → sede), `unidades` (local copy of unit states).
 - IndexedDB `lag-drive` (downloaded OC/Excel bytes).
 
 Server-side: the user accounts and each user's `unidades`. Shared truth lives in Drive and the Facturación sheet.
 
 Leftovers of v8.3–v9.2 that v10.0 no longer reads or deletes: Firestore `usuarios/{uid}/lotes` (remito photos; the 15-day auto-delete was in `lotes-store.js`) and the IndexedDB `lag-remitos` on devices. `firestore.rules` still allows them; the owner can delete the `lotes` collections in the console.
 
-### Google "puente" (bridge) — `puente-google/Codigo.gs` (v6)
+### Google "puente" (bridge) — `puente-google/Codigo.gs` (v7)
 
-A Google Apps Script web app, kept in this repo (`puente-google/`, not cached by the SW). The owner pastes it into script.google.com, sets `const CLAVE`, runs `autorizar()` once and deploys a "Nueva versión" (INSTRUCCIONES-PUENTE.txt). v10.0 uses the same v6 bridge, unchanged.
+A Google Apps Script web app, kept in this repo (`puente-google/`, not cached by the SW). The owner pastes it into script.google.com, sets `const CLAVE`, runs `autorizar()` once and deploys a "Nueva versión" (INSTRUCCIONES-PUENTE.txt). v10.1 needs v7 (`planillaLeer`) to cross with the sheet; with v6 everything else works.
 
 - Requests are POSTs with `Content-Type: text/plain` (to avoid a CORS preflight) and a JSON body `{ key, action, ... }`. GET `?key=` is the connection test.
-- Actions the page uses: `ping`, `escanear` (`Compartido conmigo/Facturacion/<MES>/<Cliente>` listings; folder names have trailing spaces, compare with `norm`), `files` (base64; only files under Facturacion or root `OC-<año>`), `carpetas` (files of each OC: in `OC-<año>/<Cliente>/<MES>/**` by OC number in the name, plus the v9.0 `OC-<año>/<Cliente>/OC-<n>` and legacy `OC-<año>/<MES>/OC-<n>` folders), `subir` (needs `mes` and `periodo` folder name → `OC-<año>/<Cliente>/<MES>/<periodo>`; never deletes; an invoice with the same name is reused), `planillaAgregar`.
+- Actions the page uses: `ping`, `escanear` (`Compartido conmigo/Facturacion/<MES>/<Cliente>` listings; folder names have trailing spaces, compare with `norm`), `files` (base64; only files under Facturacion or root `OC-<año>`), `carpetas` (files of each OC: in `OC-<año>/<Cliente>/<MES>/**` by OC number in the name, plus the v9.0 `OC-<año>/<Cliente>/OC-<n>` and legacy `OC-<año>/<MES>/OC-<n>` folders), `subir` (needs `mes` and `periodo` folder name → `OC-<año>/<Cliente>/<MES>/<periodo>`; never deletes; an invoice with the same name is reused), `planillaLeer` (v7, read-only: every sheet with a recognizable header → `{nombre, indice, gid, filas: [{fila, fecha ("yyyy-MM-dd" for date cells, else the text), numero, tipo, descripcion, subtotal, iva, total, estado}]}`; skips blank rows and month-total rows), `planillaAgregar`.
 - Actions still in the bridge but unused since v10.0: `planillaMarcar` (REMITOS ENV / FC columns), `enviarMail` (only to `CONFIG.destinatarios`), `subir` with `tipo: "remitos"`.
 - The Facturación file is a **Google Sheet** in the Facturacion folder (not an .xlsx). 1st sheet = Grupo L, 2nd = Cook Master (by position; names are not in the repo). Columns are found by header text (`Nº FACT`, `TIPO FACT`, `DESCRIPCIÓN`, `SUBTOTAL`, `IVA`, `FINAL`, `REMITOS ENV`, `FC (MAIL O PORTAL)`, `ESTADO`; the date column has a blank header). Each month is a block closed by a row with the month name in column A and `=SUM(G..:G..)` totals. `planillaAgregar` writes into the first free row of the block whose dates have the right year, or `insertCells` on A:O only (a side table lives from column Q/R) and fixes the `SUM` end, or creates a new month block. It refuses duplicates (same Nº, tipo and total). Never delete or rewrite existing rows.
 - Invoice "TIPO FACT" codes: 001 → `A`, 201 → `eA`, 003 → `NC FC<n>`, 203 → `NC eA<n>` (n = associated invoice), see `FactParse.planillaTipo`.
-- Test `planillaAgregar` in Node with a mocked `SpreadsheetApp` (vm context); test the app with Playwright routing `https://script.google.com/**` to a mock bridge.
+- Test `planillaAgregar`/`planillaLeer` in Node with a mocked `SpreadsheetApp` (vm context; dates from another realm fail `instanceof Date`, so the bridge checks `Object.prototype.toString`); test the app with Playwright routing `https://script.google.com/**` to a mock bridge.
 - If you change the payload or an action, the owner must redeploy the bridge. Say so explicitly in the release notes.
 
 ### Authentication (v8.2)

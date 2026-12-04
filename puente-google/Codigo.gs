@@ -1,5 +1,5 @@
 // =====================================================================================================================
-// PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 6 (para la página v9.1)
+// PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 7 (para la página v10.1)
 // =====================================================================================================================
 // Se pega en un proyecto de Google Apps Script (script.google.com) y se implementa como "Aplicación web"
 // (Ejecutar como: Yo · Quién tiene acceso: Cualquier persona). Paso a paso: INSTRUCCIONES-PUENTE.txt.
@@ -10,6 +10,8 @@
 //   carpetas       Qué remitos y facturas de cada OC ya están guardados en Mi unidad.
 //   subir          Guarda un PDF (remitos o factura) en Mi unidad / OC-<año> / <Cliente> / <MES> / <período>
 //                  (por ejemplo OC-2026 / Cook Master / NOVIEMBRE / 1ª quincena (1 al 15)).
+//   planillaLeer     Devuelve las filas de facturas de todas las hojas de la planilla (solo lectura), para que la página
+//                    sepa qué facturas ya cargaron otras personas (v7).
 //   planillaAgregar  Agrega UNA fila nueva a la planilla de Facturación (nunca borra ni cambia filas existentes).
 //   planillaMarcar   En la fila de una factura, completa "REMITOS ENV" y "FC (MAIL O PORTAL)".
 //   enviarMail     Manda (o deja en borrador) un mail con PDF de Drive adjuntos, solo a los destinatarios de abajo.
@@ -31,7 +33,7 @@ const CONFIG = {
   destinatarios: ["cuentasapagar@cook-master.com.ar"],     // únicos correos a los que el puente puede mandar mails
   remitente: "LAG Panificados SRL"
 };
-const VERSION = 6;
+const VERSION = 7;
 const MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
 
 // ---------------------------------------------------------------------------------------------------- entrada
@@ -46,7 +48,7 @@ function doPost(e) {
   try { req = JSON.parse((e && e.postData && e.postData.contents) || "{}"); } catch (err) { return json({ ok: false, error: "Pedido inválido." }); }
   if (!claveOk(req.key)) return json({ ok: false, error: claveError() });
   try {
-    const acciones = { escanear, files, carpetas, subir, planillaAgregar, planillaMarcar, enviarMail, ping: () => ({ version: VERSION, destinatarios: CONFIG.destinatarios }) };
+    const acciones = { escanear, files, carpetas, subir, planillaLeer, planillaAgregar, planillaMarcar, enviarMail, ping: () => ({ version: VERSION, destinatarios: CONFIG.destinatarios }) };
     const fn = acciones[req.action];
     if (!fn) return json({ ok: false, error: "Acción desconocida: " + req.action + ". ¿El puente es de otra versión? (este es el v" + VERSION + ")" });
     return json(Object.assign({ ok: true, version: VERSION }, fn(req)));
@@ -285,6 +287,30 @@ function buscarFila(sh, c, numero, tipo, total) {
     return c.header + 1 + i;
   }
   return 0;
+}
+
+// Filas de facturas de TODAS las hojas (solo lectura). No devuelve las filas vacías ni las de total de cada mes.
+// Fecha: "aaaa-mm-dd" si la celda es una fecha; si es texto, tal cual. Importes: como estén en la celda.
+function planillaLeer() {
+  const ss = planilla(), tz = ss.getSpreadsheetTimeZone(), hojas = [];
+  ss.getSheets().forEach((sh, indice) => {
+    let c; try { c = columnas(sh); } catch (e) { return; }                  // hoja sin la tabla de facturas
+    const last = sh.getLastRow(), filas = [];
+    if (last > c.header) {
+      const vals = sh.getRange(c.header + 1, 1, last - c.header, c.ultima).getValues();
+      vals.forEach((v, i) => {
+        if (libre(v, c) || MESES.indexOf(norm(v[0])) >= 0) return;
+        const cel = (k) => (k ? v[k - 1] : ""), fe = cel(c.fecha);
+        filas.push({
+          fila: c.header + 1 + i, fecha: Object.prototype.toString.call(fe) === "[object Date]" ? Utilities.formatDate(fe, tz, "yyyy-MM-dd") : String(fe).trim(),
+          numero: String(cel(c.numero)).trim(), tipo: String(cel(c.tipo)).trim(), descripcion: String(cel(c.desc)).trim(),
+          subtotal: cel(c.subtotal), iva: cel(c.iva), total: cel(c.final), estado: String(cel(c.estado)).trim()
+        });
+      });
+    }
+    hojas.push({ nombre: sh.getName(), indice, gid: sh.getSheetId(), filas });
+  });
+  return { planilla: { id: ss.getId(), nombre: ss.getName(), url: ss.getUrl() }, hojas };
 }
 
 // req: {cliente, bloque: {anio, mes}, fila: {fecha "dd/mm/aaaa", numero, tipo, descripcion, subtotal, iva, total, estado}}

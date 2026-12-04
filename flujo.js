@@ -10,7 +10,7 @@
 (function (root) {
   "use strict";
   const req = (n, g) => ((typeof require === "function" && typeof module === "object") ? require(n) : root[g]);
-  const O = req("./ocparse.js", "OcParse"), D = req("./despachos.js", "Despachos"), G = req("./grupol.js", "GrupoL"), P = req("./period.js", "Period");
+  const O = req("./ocparse.js", "OcParse"), D = req("./despachos.js", "Despachos"), G = req("./grupol.js", "GrupoL"), P = req("./period.js", "Period"), C = req("./cruce.js", "Cruce");
 
   const CLIENTES = {
     cookmaster: { id: "cookmaster", nombre: "Cook Master", periodo: "quincenal", hoja: 2 },
@@ -93,7 +93,8 @@
   const unitKey = (cliente, oc, p) => cliente + "|" + P.cleanOc(oc) + "|" + P.id(p);
   // scan: {meses: [{anio, mes, clientes: {cookmaster: {ocs}, grupol: {ocs, semanas}}}]}
   // estados: {clave de la unidad: lo guardado (factura, fila de la planilla)}
-  // ctx (opcional): {workbook, weeklies} para saber si ya están los despachos del período en el Excel
+  // ctx (opcional): {workbook, weeklies} para saber si ya están los despachos del período en el Excel, y
+  //   filasPlanilla() -> {at, hojas} (lo leído de la planilla de Facturación) para cruzar con lo que cargaron otras personas
   function units(scan, estados, today, ctx) {
     estados = estados || {}; today = today || new Date();
     const out = [], seen = new Set();
@@ -111,12 +112,14 @@
               if (d.vacia && u.ended && !u.estado) continue;
               u.excel = { ok: !d.error && d.rows.length > 0, texto: d.error || d.info || "" };
             }
-            u.progreso = progress(u);
             out.push(u);
           }
         }
       }
     }
+    const pl = ctx && ctx.filasPlanilla && ctx.filasPlanilla();
+    if (pl && pl.hojas) C.cruzar(out, pl.hojas, pl.at, today);
+    out.forEach((u) => { u.progreso = progress(u); });
     return out.sort((a, b) => (b.anio * 100 + b.mes) - (a.anio * 100 + a.mes) || (a.cliente < b.cliente ? -1 : a.cliente > b.cliente ? 1 : 0) ||
       String(a.oc.numero).localeCompare(String(b.oc.numero), undefined, { numeric: true }) || (P.id(a.periodo) < P.id(b.periodo) ? -1 : 1));
   }
@@ -221,17 +224,46 @@
   }
 
   // ---------- Progreso de una unidad ----------
-  // Pasos: Excel (despachos del período en Drive) y Factura (PDF en Drive + fila en la planilla).
-  // Devuelve {pasos: [{id, label, estado: "hecho" | "listo" | "falta", texto}], completa, siguiente}
+  // Pasos: Excel (despachos del período en Drive) y Factura (en la planilla de Facturación).
+  // La factura cuenta como hecha si está en la planilla, la haya cargado quien sea (unit.hoja, de Cruce.cruzar), o si se
+  // cargó desde la página y la planilla todavía no se volvió a leer. Si la planilla ya se leyó después y esa fila no está
+  // o se anuló con una nota de crédito, vuelve a quedar pendiente.
+  // Devuelve {pasos: [{id, label, estado: "hecho" | "listo" | "falta", texto}], completa, factura, boton: "ver" | "fila" | "cargar", aviso}
+  const nros = (fs) => fs.map((f) => f.numero + (f.tipo ? " " + f.tipo : "")).join(" y ");
   function progress(unit) {
-    const f = unit.estado || {}, x = unit.excel || {}, fac = f.factura, fila = !!(f.planilla && f.planilla.fila);
+    const f = unit.estado || {}, x = unit.excel || {}, fac = f.factura, fila = !!(f.planilla && f.planilla.fila), H = unit.hoja || null;
+    const nro = fac ? (fac.nro || fac.numero) : "";
+    let estado, texto, boton = "cargar", aviso = "";
+    if (H && H.estado === "facturada") {
+      estado = "hecho"; boton = "ver";
+      texto = "N.º " + nros(H.activas) + " · $ " + O.fmtMoney(H.total) + " · en la planilla";
+    } else if (fac && fila && H && H.localAnulada) {
+      estado = x.ok ? "listo" : "falta";
+      texto = "La N.º " + nro + " se anuló con una nota de crédito: falta la factura nueva";
+      aviso = "Según la planilla, la factura N.º " + nro + " se anuló con una nota de crédito. Cargá la factura nueva.";
+    } else if (fac && fila && H && !H.local && H.leida > (f.actualizado || 0) + 120000) {
+      estado = "listo"; boton = "fila";
+      texto = "N.º " + nro + " · no aparece en la planilla";
+      aviso = "La factura N.º " + nro + " se cargó desde la página (fila " + f.planilla.fila + "), pero al leer la planilla no aparece: puede que hayan borrado o cambiado esa fila. Revisá la planilla o tocá «Agregar la fila a la planilla».";
+    } else if (fac && fila) {
+      estado = "hecho"; boton = "ver";
+      texto = "N.º " + nro + " · $ " + O.fmtMoney(fac.total) + " · en la planilla";
+    } else if (fac) {
+      estado = "listo"; boton = "fila";
+      texto = "N.º " + nro + " · $ " + O.fmtMoney(fac.total) + " · falta la fila en la planilla";
+    } else if (H && H.estado === "anulada") {
+      estado = x.ok ? "listo" : "falta";
+      texto = "La N.º " + nros(H.anuladas) + " se anuló con una nota de crédito: falta la factura nueva";
+    } else {
+      estado = x.ok ? "listo" : "falta";
+      texto = x.ok ? "Lista para facturar" : "Falta cargar la factura";
+    }
     const pasos = [
       { id: "excel", label: "Excel", estado: x.ok ? "hecho" : "falta", texto: x.ok ? "Despachos del período en el Excel" : x.texto || "Falta el Excel de despachos" },
-      { id: "factura", label: "Factura", estado: fac && fila ? "hecho" : fac || x.ok ? "listo" : "falta",
-        texto: fac ? "N.º " + (fac.nro || fac.numero) + " · $ " + O.fmtMoney(fac.total) + (fila ? " · en la planilla" : " · falta la fila en la planilla") : x.ok ? "Lista para facturar" : "Falta cargar la factura" }
+      { id: "factura", label: "Factura", estado, texto }
     ];
-    const completa = !!(fac && fila);
-    return { pasos, completa, factura: !!fac, siguiente: completa ? null : "factura" };
+    const completa = estado === "hecho";
+    return { pasos, completa, factura: !!fac, boton, aviso, siguiente: completa ? null : "factura" };
   }
 
   const api = { CLIENTES, clienteDe, SEDE_PLANILLA, sedeLabel, sedeNombre, ocRecord, periodsFor, esActual, periodoActual, units, unitKey, despachos, qtyByItem, billing, quantities, descripcion, rangoCorto, checkInvoice, filaPlanilla, progress, ended };

@@ -1,9 +1,10 @@
-// inicio.js — Pantalla de inicio (v10.0).
+// inicio.js — Pantalla de inicio (v10.1).
 // Arriba: el período a facturar hoy de cada cliente y cuántas facturas de ese período ya están en la planilla.
 //   · Cook Master: la quincena que se factura el 15 o el último día del mes (Period.quincenaActual).
 //   · Grupo L: la semana de lunes a sábado en la que está el día de hoy (Period.semanaActual).
 // Abajo: las OC leídas de Drive, cada una con sus períodos (Cook Master: quincenas; Grupo L: semanas). Cada período
-// muestra si ya está el Excel de despachos y si ya se cargó la factura, y lleva a la pantalla «Factura».
+// muestra si ya está el Excel de despachos y si la factura ya está en la planilla de Facturación (la haya cargado
+// quien sea: se cruza con lo leído de la planilla), y lleva a la pantalla «Factura».
 (() => {
   "use strict";
   const A = window.App, P = window.Period, F = window.Flujo, $ = (id) => document.getElementById(id);
@@ -13,15 +14,15 @@
   const mesNombre = (m) => P.MESES[m - 1].charAt(0) + P.MESES[m - 1].slice(1).toLowerCase();
 
   function rowButton(u) {
-    const e = u.estado || {}, k = esc(u.key);
-    if (u.progreso.completa) return '<button type="button" class="btn ghost next-btn" data-go="factura" data-unit="' + k + '">Ver</button>';
-    if (e.factura) return '<button type="button" class="btn soft next-btn" data-go="factura" data-unit="' + k + '">Agregar a la planilla</button>';
+    const k = esc(u.key), b = u.progreso.boton;
+    if (b === "ver") return '<button type="button" class="btn ghost next-btn" data-go="factura" data-unit="' + k + '">Ver</button>';
+    if (b === "fila") return '<button type="button" class="btn soft next-btn" data-go="factura" data-unit="' + k + '">Agregar a la planilla</button>';
     return '<button type="button" class="btn ' + (u.excel && u.excel.ok ? "primary" : "soft") + ' next-btn" data-go="factura" data-unit="' + k + '">Cargar factura</button>';
   }
   function perRow(u) {
     const g = u.cliente === "grupol";
     return '<div class="per-row' + (u.progreso.completa ? " done" : "") + '"><span class="per-name">' + esc(P.text(u.periodo) + "/" + u.periodo.month) + " <small>" + esc(g ? "semana" : u.periodo.label) + "</small></span>" + rowButton(u) +
-      '<div class="steps">' + u.progreso.pasos.map((s) => '<span class="step ' + s.estado + '" title="' + esc(s.texto) + '">' + esc(s.id === "factura" && s.estado !== "falta" ? s.texto : s.label) + "</span>").join("") + "</div></div>";
+      '<div class="steps">' + u.progreso.pasos.map((s) => '<span class="step ' + s.estado + '" title="' + esc(s.texto) + '">' + esc(s.id === "factura" && (s.estado !== "falta" || u.hoja && u.hoja.filas.length) ? s.texto : s.label) + "</span>").join("") + "</div></div>";
   }
   function card(us) {
     const u0 = us[0], oc = u0.oc, g = u0.cliente === "grupol";
@@ -57,7 +58,13 @@
     else if (D.error()) sum = "No se pudo leer Drive: " + D.error();
     else if (!total) sum = st.at ? "No encontré en Drive OC para este período." : "Tocá «Buscar OC en Drive».";
     else sum = (done ? "¡Todas las facturas de este período están en la planilla! ✔" : (total - hechas) + (total - hechas === 1 ? " factura por cargar" : " facturas por cargar") + " · " + hechas + " de " + total + " en la planilla") + (st.at ? " · Drive leído a las " + hhmm(st.at) : "");
+    const ep = D.estadoPlanilla();
+    if (A.bridgeReady() && ep.at && !D.busy()) sum += " · planilla leída a las " + hhmm(ep.at);
     $("homeSummary").textContent = sum;
+    const av = $("homeAviso");
+    av.hidden = !(A.bridgeReady() && ep.error);
+    av.textContent = ep.error === "puente" ? "Para ver las facturas que cargaron otras personas en la planilla, actualizá el puente de Google a la versión 7 (INSTRUCCIONES-PUENTE.txt). Mientras tanto se ve solo lo cargado desde la página."
+      : "No se pudo leer la planilla de Facturación: " + ep.error + ". Se muestra lo de la última lectura.";
     const syncBtn = $("homeSync");
     syncBtn.classList.toggle("is-busy", D.busy()); syncBtn.disabled = D.busy();
     syncBtn.lastElementChild.textContent = D.busy() ? "Buscando en Drive…" : "Buscar OC en Drive";
@@ -110,6 +117,7 @@
   $("ocEmptyBtn").addEventListener("click", () => $("settingsBtn").click());
 
   A.on("view", (e) => { if (e.view === "inicio") { render(); renderLog(); } });
+  A.on("drive:hoja", render);
   A.on("datos", render);
   A.on("settings", render);
   A.on("drive:log", renderLog);

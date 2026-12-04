@@ -1,9 +1,9 @@
-// app.js — Armazón de la aplicación (v10.0): ajustes del dispositivo, navegación entre las dos pantallas
+// app.js — Armazón de la aplicación (v10.1): ajustes del dispositivo, navegación entre las dos pantallas
 // (Inicio: las OC leídas de Drive; Factura: la tabla de facturación y la carga de la factura de una OC y período),
 // avisos y preguntas, y un canal de eventos para que los módulos se avisen cambios.
 (() => {
   "use strict";
-  const APP_VERSION = "10.0";
+  const APP_VERSION = "10.1";
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -127,8 +127,9 @@
     try {
       const res = await fetch(url + (url.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(key), { redirect: "follow" });
       const out = await res.json();
-      if (out.ok && (out.version || 0) >= 6) say("Conexión correcta ✔ (puente v" + out.version + ")", true);
-      else if (out.ok) say("Conecta, pero el puente es la versión " + (out.version || "anterior") + ": actualizalo a la 6 (INSTRUCCIONES-PUENTE.txt).", false);
+      if (out.ok && (out.version || 0) >= 7) say("Conexión correcta ✔ (puente v" + out.version + ")", true);
+      else if (out.ok && out.version === 6) say("Conecta (puente v6), pero para cruzar con la planilla de Facturación hay que actualizarlo a la versión 7 (INSTRUCCIONES-PUENTE.txt).", false);
+      else if (out.ok) say("Conecta, pero el puente es la versión " + (out.version || "anterior") + ": actualizalo a la 7 (INSTRUCCIONES-PUENTE.txt).", false);
       else say(out.error === "Clave incorrecta" ? "La clave no coincide con la del puente." : "El puente respondió: " + out.error, false);
     } catch (e) { say("No se pudo conectar. Revisá internet, la dirección y que el acceso sea “Cualquier persona”.", false); }
   });

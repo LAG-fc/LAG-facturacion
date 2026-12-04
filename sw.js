@@ -1,9 +1,9 @@
 // sw.js — permite instalar la página y que abra aunque no haya internet.
 // Guarda en el celular/PC los archivos de la aplicación.
-const VERSION = "facturacion-v10.0.0";
+const VERSION = "facturacion-v10.1.0";
 const FILES = [
   "./", "index.html", "styles.css", "firebase-sdk.js", "firebase-config.js", "auth.js", "period.js", "pdfcrypt.js", "pdftext.js", "ocparse.js",
-  "factparse.js", "xlsx.js", "despachos.js", "grupol.js", "flujo.js", "app.js", "unidades-store.js", "drive.js", "facturas.js", "inicio.js", "logo.png",
+  "factparse.js", "xlsx.js", "despachos.js", "grupol.js", "cruce.js", "flujo.js", "app.js", "unidades-store.js", "drive.js", "facturas.js", "inicio.js", "logo.png",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-192.png", "icons/icon-maskable-512.png",
   "icons/apple-touch-icon.png", "icons/favicon-32.png", "icons/favicon-16.png"
 ];
