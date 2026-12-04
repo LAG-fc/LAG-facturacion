@@ -5,6 +5,8 @@
   "use strict";
   const O = (typeof require === "function" && typeof module === "object") ? require("./ocparse.js") : root.OcParse;
   const norm = (s) => String(s === null || s === undefined ? "" : s).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+  // Versión del lector: si cambia, drive.js vuelve a leer los Excel semanales que ya tenía leídos.
+  const VERSION = 2;
   const NOT_PRODUCT = /^(PROV|PROVEEDOR|TOTAL|OBS|OBSERVACION|ZONA|DIRECCION|CLIENTE)/;
 
   // Fecha de una celda: fecha de Excel ({date, y, m, d}) o texto "17/11/2026"
@@ -25,6 +27,20 @@
     if (!m) return null;
     const y1 = m[3] ? Number(m[3]) : year, y2 = m[6] ? Number(m[6]) : y1;
     return { desde: { y: y1, m: Number(m[2]), d: Number(m[1]) }, hasta: { y: y2, m: Number(m[5]), d: Number(m[4]) } };
+  }
+
+  // Días entre dos fechas {y, m, d}
+  const dias = (a, b) => Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 864e5);
+  // Revisa el período del encabezado: una semana dura de 0 a 13 días. Corrige el error de tipeo de las semanas que
+  // cruzan de mes, con el mes de "hasta" también en "desde" ("DEL 30/12/2026 AL 05/12/2026" → del 30/11). Si no tiene
+  // arreglo, devuelve null (se usan el nombre del archivo o las fechas de las entregas).
+  function corregir(wk) {
+    if (!wk || !wk.desde || !wk.hasta || !wk.desde.y || !wk.hasta.y) return null;
+    const ok = (a) => { const n = dias(a, wk.hasta); return n >= 0 && n <= 13; };
+    if (ok(wk.desde)) return wk;
+    const h = wk.hasta, ant = h.m === 1 ? { y: h.y - 1, m: 12 } : { y: h.y, m: h.m - 1 };
+    for (const c of [{ y: h.y, m: h.m, d: wk.desde.d }, { y: ant.y, m: ant.m, d: wk.desde.d }]) if (ok(c)) return { desde: c, hasta: h };
+    return null;
   }
 
   // wb: lo que devuelve Xlsx.read. Devuelve {desde, hasta, productos:[nombres], filas:[{y,m,d,sucursal,cant:[]}], totalGeneral, hoja} o {error}
@@ -49,9 +65,9 @@
     for (const s of wb.sheets) for (const row of (s.rows || []).slice(0, 6)) {
       const t = (row || []).map((c) => (c && c.date ? c.d + "/" + c.m + "/" + c.y : String(c == null ? "" : c))).join(" ");
       const m = /DEL\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\s+AL\s+(\d{1,2}\/\d{1,2}\/\d{2,4})/i.exec(t);
-      if (m && !wk) wk = { desde: dateOf(m[1]), hasta: dateOf(m[2]) };
+      if (m && !wk) wk = corregir({ desde: dateOf(m[1]), hasta: dateOf(m[2]) });
     }
-    const out = { hoja: sh.name, productos: prods.map((k) => String(rows[hdr][k]).trim()), filas: [], totalGeneral: null, desde: null, hasta: null };
+    const out = { v: VERSION, hoja: sh.name, productos: prods.map((k) => String(rows[hdr][k]).trim()), filas: [], totalGeneral: null, desde: null, hasta: null };
     const yearHint = wk && wk.desde ? wk.desde.y : null;
     for (let r = hdr + 1; r < rows.length; r++) {
       const row = rows[r] || [], first = norm(row[cF]);
@@ -62,7 +78,7 @@
       if (cant.every((v) => v === null)) continue;
       out.filas.push({ y: f.y, m: f.m, d: f.d, sucursal: String(row[cS] == null ? "" : row[cS]).trim(), cant });
     }
-    if (!wk) wk = weekFromName(fileName, yearHint || (out.filas[0] && out.filas[0].y));
+    if (!wk) wk = corregir(weekFromName(fileName, yearHint || (out.filas[0] && out.filas[0].y)));
     if (!wk && out.filas.length) { const ks = out.filas.slice().sort((a, b) => key(a) - key(b)); wk = { desde: ks[0], hasta: ks[ks.length - 1] }; }
     if (wk) { out.desde = { y: wk.desde.y, m: wk.desde.m, d: wk.desde.d }; out.hasta = { y: wk.hasta.y, m: wk.hasta.m, d: wk.hasta.d }; }
     return out;
@@ -86,6 +102,6 @@
     return { rows: names.map((n) => ({ name: n, key: O.keyOf(n), sum: sums.get(norm(n)), invalid: [] })), dias: dias.size };
   }
 
-  const api = { parseWeekly, totals, weekFromName, dateOf };
+  const api = { VERSION, parseWeekly, totals, weekFromName, dateOf };
   if (typeof module === "object" && module.exports) module.exports = api; else root.GrupoL = api;
 })(typeof self !== "undefined" ? self : this);

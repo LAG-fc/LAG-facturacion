@@ -1,9 +1,11 @@
-// unidades-store.js — Estado de cada "unidad de facturación" (una OC + un período), v9.0.
-// Guarda lo que pasó en cada paso: tabla confirmada (coincide / despachos reales), PDF de remitos en Drive, factura
-// cargada, canal (portal / mail / WhatsApp), fila de la planilla y envío del mail.
+// unidades-store.js — Estado de cada "unidad de facturación" (una OC + un período), v10.0.
+// Guarda la factura cargada (número, importes, archivo en Drive) y la fila agregada en la planilla de Facturación.
 //   · Con la sesión iniciada: en la cuenta (Firestore usuarios/<uid>/unidades/<clave>) y una copia en el dispositivo.
 //   · Sin cuenta: solo en este dispositivo (localStorage "unidades").
-// La clave es "<cliente>|<OC>|<período>" (Flujo.unitKey). Los lotes de fotos se borran a los 15 días; esto no.
+// La clave es "<cliente>|<OC>|<período>" (Flujo.unitKey).
+// FIELDS sigue aceptando los campos de las versiones con remitos y mails (hasta la 9.2) para no perder lo que ya estaba
+// guardado; la página ahora solo escribe cliente, oc, periodo, factura y planilla. Cualquier campo nuevo tiene que
+// agregarse también en firestore.rules (validUnidad).
 (function (root) {
   "use strict";
   const FB = () => root.LAGFirebase;
@@ -13,6 +15,16 @@
   const listeners = new Set();
   const emit = () => listeners.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
   const docId = (k) => String(k).replace(/\//g, "_");
+  const isNet = (e) => !root.navigator.onLine || (e && ["unavailable", "deadline-exceeded"].includes(e.code));
+  // Mensaje claro para cada error de Firebase
+  function describe(e) {
+    const code = (e && e.code) || "";
+    if (isNet(e)) return "No hay conexión a internet (o es muy lenta).";
+    if (code === "permission-denied") return "Firebase no permitió guardar en tu cuenta: revisá que estén publicadas las reglas de firestore.rules (INSTRUCCIONES-USUARIOS.txt, paso 5).";
+    if (code === "resource-exhausted") return "Se alcanzó el límite gratuito diario de Firebase. Se vuelve a intentar más tarde.";
+    if (code === "unauthenticated") return "La sesión venció. Cerrá la sesión y volvé a ingresar.";
+    return "Error de Firebase" + (code ? " (" + code + ")" : "") + ": " + ((e && e.message) || e);
+  }
   const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("Tiempo de espera agotado"), { code: "deadline-exceeded" })), ms))]);
 
   let map = {};
@@ -34,7 +46,7 @@
       // Lo que se guardó en el dispositivo sin conexión se sube ahora
       for (const k of Object.keys(map)) if (!map[k]._sync) await pushRemote(k).catch(() => {});
       lastError = ""; persist(); emit();
-    } catch (e) { console.warn("Unidades:", e); lastError = (root.LotesStore && root.LotesStore.describe ? root.LotesStore.describe(e) : e.message || String(e)); }
+    } catch (e) { console.warn("Unidades:", e); lastError = describe(e); }
     return map;
   }
   async function pushRemote(k) {
@@ -68,7 +80,7 @@
       persist(); emit();
       if (cloud()) {
         try { await pushRemote(k); lastError = ""; }
-        catch (e) { console.warn(e); lastError = root.LotesStore && root.LotesStore.describe ? root.LotesStore.describe(e) : String(e.message || e); }
+        catch (e) { console.warn(e); lastError = describe(e); }
       }
       return map[k];
     }

@@ -1,8 +1,8 @@
-REGISTRO E INGRESO DE USUARIOS · LAG PANIFICADOS SRL — versión 8.3
-=====================================================================
+REGISTRO E INGRESO DE USUARIOS · LAG PANIFICADOS SRL — versión 10.0
+======================================================================
 
 QUÉ HACE
-- Al abrir la página aparece la pantalla de ingreso. La cámara, los remitos y la facturación quedan ocultos
+- Al abrir la página aparece la pantalla de ingreso. Las OC de Drive y la carga de facturas quedan ocultas
   hasta que la persona inicia sesión con una cuenta APROBADA.
 - "Crear una cuenta": nombre y apellido, correo y contraseña (mínimo 8 caracteres, con letras y números).
   Las cuentas nuevas quedan PENDIENTES hasta que un administrador las aprueba.
@@ -13,9 +13,8 @@ QUÉ HACE
   Cuando hay cuentas esperando aprobación aparece un punto amarillo sobre tus iniciales.
 - Sin internet: si la sesión ya estaba iniciada en ese dispositivo, la aplicación abre igual.
   Para iniciar sesión por primera vez en un dispositivo hace falta internet.
-- PDF guardados (v8.3): cada persona guarda en su cuenta los remitos escaneados ("Guardar remitos") y los ve desde
-  cualquier dispositivo donde inicie sesión: por ejemplo, saca las fotos con el celular y carga la tabla de
-  recepciones desde la computadora. Nadie más ve esos PDF, ni siquiera un administrador.
+- Avance de cada OC: qué facturas ya se cargaron y en qué fila de la planilla quedaron se guarda en la cuenta de
+  cada persona, así se ve igual desde cualquier dispositivo donde inicie sesión.
 
 DÓNDE SE GUARDAN LOS DATOS (GRATIS)
 - Se usa Firebase de Google, plan "Spark" (gratuito, NO pide tarjeta de crédito y nunca genera cobros:
@@ -23,12 +22,12 @@ DÓNDE SE GUARDAN LOS DATOS (GRATIS)
   · Firebase Authentication: guarda las cuentas. Las contraseñas las guarda Google cifradas; nadie puede verlas,
     ni siquiera el administrador.
   · Cloud Firestore: guarda el perfil de cada usuario (nombre, correo, estado, rol, fecha de registro y
-    último ingreso) en la colección "usuarios", y desde v8.3 los "PDF guardados" de cada uno (las fotos de los
-    remitos y la tabla de recepciones) en "usuarios/<cuenta>/lotes". Límites gratis: 50.000 lecturas y
-    20.000 escrituras por día y 1 GB en total. Un lote de 10 remitos ocupa entre 2 y 8 MB; los enviados se borran
-    solos a los 15 días, así que en el uso normal sobra espacio. La lista "PDF guardados" muestra lo usado.
-- Lo que la página ya guardaba en cada dispositivo (OC cargadas, ajustes, puente a Google, aprendizaje del
-  lector) sigue igual: queda en ese dispositivo, no en la cuenta del usuario.
+    último ingreso) en la colección "usuarios", y el avance de cada OC en "usuarios/<cuenta>/unidades".
+    Límites gratis: 50.000 lecturas y 20.000 escrituras por día y 1 GB en total; el uso normal queda muy lejos.
+  · Hasta la versión 9.2 también se guardaban las fotos de los remitos en "usuarios/<cuenta>/lotes". Desde la 10.0
+    ya no se usan: se pueden borrar desde la consola (ver LEEME-PUBLICAR.txt, NOVEDADES v10.0).
+- Lo que la página guarda en cada dispositivo (la lectura de Drive, los ajustes de cada OC y el puente a Google)
+  queda en ese dispositivo, no en la cuenta del usuario.
 
 
 CONFIGURACIÓN (UNA SOLA VEZ, unos 15 minutos)
@@ -43,7 +42,7 @@ PASO 1 — Crear el proyecto de Firebase
 
 PASO 2 — Registrar la página web y copiar la configuración
   1. En la portada del proyecto tocá el ícono  </>  (Web).
-  2. Apodo de la app: por ejemplo  Remitos web.  NO marques "Firebase Hosting". Tocá "Registrar app".
+  2. Apodo de la app: por ejemplo  Facturacion LAG.  NO marques "Firebase Hosting". Tocá "Registrar app".
   3. Aparece un bloque  const firebaseConfig = { apiKey: "...", authDomain: "...", ... }
   4. En GitHub abrí el archivo firebase-config.js, tocá el lápiz (Edit) y copiá cada valor entre las comillas:
        apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId

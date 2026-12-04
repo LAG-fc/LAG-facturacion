@@ -1,22 +1,22 @@
-// flujo.js — Lógica del flujo de facturación (sin pantalla, se prueba en Node).
+// flujo.js — Lógica de la facturación (sin pantalla, se prueba en Node).
 //
 // Una "unidad de facturación" es una OC + un período:
-//   · Cook Master: cada OC del mes se factura por quincena (1 al 15 y 16 al fin de mes). Un remito por día.
-//   · Grupo L: una OC por mes que se factura por semana (la semana de cada Excel de despachos, recortada al mes).
-// Pasos de cada unidad: 1) remitos escaneados y guardados en Drive (con la tabla de recepciones confirmada contra el
-// Excel de despachos), 2) factura de ARCA cargada (planilla de Facturación), 3) envío (Grupo L: WhatsApp; Cook Master:
-// mail con los remitos —portal— o con remitos y factura —mail—).
+//   · Cook Master: cada OC del mes se factura por quincena (1 al 15 y 16 al fin de mes).
+//   · Grupo L: una OC por mes que se factura por semana (la semana de cada Excel semanal, recortada al mes).
+// Cantidades: las del Excel de despachos que está en Drive (Cook Master: el Excel mensual, hoja de la sede; Grupo L:
+// los Excel de pedido semanal). Precios e IVA: los de la OC.
+// Pasos de cada unidad: 1) Excel de despachos en Drive; 2) factura de ARCA cargada (PDF guardado en Drive y fila
+// agregada en la planilla de Facturación).
 (function (root) {
   "use strict";
   const req = (n, g) => ((typeof require === "function" && typeof module === "object") ? require(n) : root[g]);
   const O = req("./ocparse.js", "OcParse"), D = req("./despachos.js", "Despachos"), G = req("./grupol.js", "GrupoL"), P = req("./period.js", "Period");
 
   const CLIENTES = {
-    cookmaster: { id: "cookmaster", nombre: "Cook Master", periodo: "quincenal", envio: "mail", hoja: 2 },
-    grupol: { id: "grupol", nombre: "Grupo L", periodo: "semanal", envio: "whatsapp", hoja: 1 }
+    cookmaster: { id: "cookmaster", nombre: "Cook Master", periodo: "quincenal", hoja: 2 },
+    grupol: { id: "grupol", nombre: "Grupo L", periodo: "semanal", hoja: 1 }
   };
   const clienteDe = (txt) => (/GRUPO\s*L\b/i.test(String(txt || "")) ? "grupol" : /COOK/i.test(String(txt || "")) ? "cookmaster" : null);
-  const TOL = 0.005;                                                // diferencia admitida entre cantidades (kg o unidades)
 
   // ---------- Sede de Cook Master (comedor) ----------
   // Cómo se nombra la sede en la planilla de Facturación ("Cook Master OC 93032 (1 al 15/11) Penal")
@@ -91,52 +91,63 @@
 
   // ---------- Unidades de facturación ----------
   const unitKey = (cliente, oc, p) => cliente + "|" + P.cleanOc(oc) + "|" + P.id(p);
-  const ESTADO_ORDEN = { enviado: 3, lista: 2, pendiente: 1 };
-  // El lote (remitos escaneados) más avanzado de una OC y período
-  function loteFor(lotes, oc, p) {
-    const c = (lotes || []).filter((l) => l && l.tabla && P.cleanOc(l.tabla.oc) === P.cleanOc(oc) && l.periodo && P.same(l.periodo, p));
-    c.sort((a, b) => ((ESTADO_ORDEN[b.estado] || 0) - (ESTADO_ORDEN[a.estado] || 0)) || ((b.creado || 0) - (a.creado || 0)));
-    return c[0] || null;
-  }
-  // scan: {meses: [{anio, mes, clientes: {cookmaster: {ocs}, grupol: {ocs, semanas}}}]}; lotes: los lotes guardados;
-  // estados: {clave de la unidad: estado guardado (tabla confirmada, PDF, factura, envío…)}
-  function units(scan, lotes, estados, today) {
-    estados = estados || {};
+  // scan: {meses: [{anio, mes, clientes: {cookmaster: {ocs}, grupol: {ocs, semanas}}}]}
+  // estados: {clave de la unidad: lo guardado (factura, fila de la planilla)}
+  // ctx (opcional): {workbook, weeklies} para saber si ya están los despachos del período en el Excel
+  function units(scan, estados, today, ctx) {
+    estados = estados || {}; today = today || new Date();
     const out = [], seen = new Set();
     for (const m of (scan && scan.meses) || []) {
       for (const cid of Object.keys(CLIENTES)) {
         const c = (m.clientes || {})[cid]; if (!c) continue;
         for (const oc of c.ocs || []) {
-          for (const p of periodsFor(cid, m.anio, m.mes, c.semanas, today || new Date())) {
+          for (const p of periodsFor(cid, m.anio, m.mes, c.semanas, today)) {
             const k = unitKey(cid, oc.numero, p); if (seen.has(k)) continue; seen.add(k);
-            out.push({ key: k, cliente: cid, oc, periodo: p, lote: loteFor(lotes, oc.numero, p), estado: estados[k] || null, anio: m.anio, mes: m.mes, ended: ended(p, today), started: started(p, today) });
+            const u = { key: k, cliente: cid, oc, periodo: p, estado: estados[k] || null, anio: m.anio, mes: m.mes, ended: ended(p, today), started: started(p, today) };
+            if (ctx) {
+              const d = despachos(u, ctx);
+              // Un pedazo de semana de Grupo L que ya terminó sin ninguna entrega no se factura: no se muestra (salvo que ya
+              // tenga algo guardado).
+              if (d.vacia && u.ended && !u.estado) continue;
+              u.excel = { ok: !d.error && d.rows.length > 0, texto: d.error || d.info || "" };
+            }
+            u.progreso = progress(u);
+            out.push(u);
           }
         }
       }
     }
-    // Remitos guardados (o estados) de OC o períodos que no aparecen en Drive: otros meses, períodos elegidos a mano
-    const extra = (cidHint, ocNum, periodo) => {
-      const known = out.find((u) => u.oc.numero === P.cleanOc(ocNum));
-      const cid = cidHint || (known && known.cliente) || "cookmaster";
-      const k = unitKey(cid, ocNum, periodo); if (seen.has(k)) return; seen.add(k);
-      out.push({ key: k, cliente: cid, oc: known ? known.oc : { numero: P.cleanOc(ocNum), cliente: cid, items: [], missing: true }, periodo, lote: loteFor(lotes, ocNum, periodo), estado: estados[k] || null,
-        anio: periodo.year, mes: periodo.month, ended: ended(periodo, today), started: true, extra: true });
-    };
-    for (const l of lotes || []) if (l && l.tabla && P.cleanOc(l.tabla.oc) && l.periodo) extra(l.tabla.cliente || "", l.tabla.oc, l.periodo);
-    Object.keys(estados).forEach((k) => { const e = estados[k]; if (e && e.oc && e.periodo && e.cliente) extra(e.cliente, e.oc, e.periodo); });
     return out.sort((a, b) => (b.anio * 100 + b.mes) - (a.anio * 100 + a.mes) || (a.cliente < b.cliente ? -1 : a.cliente > b.cliente ? 1 : 0) ||
       String(a.oc.numero).localeCompare(String(b.oc.numero), undefined, { numeric: true }) || (P.id(a.periodo) < P.id(b.periodo) ? -1 : 1));
   }
 
   // ---------- Despachos (Excel) de una unidad ----------
+  // Excel semanales de Grupo L para el período de la unidad: los de su mes y, si ninguno cubre el período (semana que
+  // cruza de mes), también los de la carpeta del mes anterior y del siguiente. GrupoL.totals filtra por fecha y no cuenta
+  // dos veces la misma sucursal y día.
+  function semanasDe(unit, ctx) {
+    const p = unit.periodo, r = { desde: P.startOf(p), hasta: P.endOf(p) };
+    const de = (a, m) => (ctx.weeklies && ctx.weeklies(a, m)) || [];
+    const cubre = (w) => w && !w.error && w.desde && w.hasta && P.overlaps({ desde: w.desde, hasta: w.hasta }, r);
+    const own = de(unit.anio, unit.mes);
+    if (own.some(cubre)) return own;
+    const otros = [-1, 1].flatMap((k) => { const d = new Date(unit.anio, unit.mes - 1 + k, 1); return de(d.getFullYear(), d.getMonth() + 1); }).filter(cubre);
+    return own.concat(otros);
+  }
   // ctx: {workbook(anio, mes) -> Xlsx de Cook Master | null, weeklies(anio, mes) -> [Excel semanales de Grupo L]}
   function despachos(unit, ctx) {
     const p = unit.periodo, oc = unit.oc;
     if (unit.cliente === "grupol") {
-      const ws = (ctx.weeklies && ctx.weeklies(unit.anio, unit.mes)) || [];
+      const ws = semanasDe(unit, ctx);
       if (!ws.length) return { rows: [], error: "Todavía no hay Excel de despachos de Grupo L para este mes.", missing: true };
       const t = G.totals(ws, P.startOf(p), P.endOf(p));
-      if (!t.dias) return { rows: [], error: "El Excel de despachos no tiene entregas del " + P.text(p) + ".", missing: true };
+      if (!t.dias) {
+        // vacia: el Excel de esa semana ya tiene entregas en otros días, pero ninguna en este pedazo (p. ej. el lunes 30
+        // de una semana que sigue en el mes siguiente). Si la semana entera está sin entregas, es que todavía no se cargó.
+        const r = { desde: P.startOf(p), hasta: P.endOf(p) };
+        const vacia = ws.some((w) => w && !w.error && w.desde && w.hasta && P.overlaps({ desde: w.desde, hasta: w.hasta }, r) && G.totals([w], w.desde, w.hasta).dias > 0);
+        return { rows: [], error: "El Excel de despachos no tiene entregas del " + P.text(p) + ".", missing: true, vacia };
+      }
       return { rows: t.rows, info: "Excel semanal de Grupo L: " + t.dias + (t.dias === 1 ? " día" : " días") + " con entregas", warnings: [], dias: t.dias };
     }
     const wb = ctx.workbook && ctx.workbook(unit.anio, unit.mes);
@@ -152,7 +163,7 @@
   }
 
   // ---------- Cantidades por producto de la OC ----------
-  // rows: [{name, key, sum}] (Excel, tabla de recepciones…). Devuelve {qty: [por producto de la OC], pending: [filas sin asignar]}
+  // rows: [{name, key, sum}] (filas del Excel de despachos). Devuelve {qty: [por producto de la OC], pending: [filas sin asignar]}
   function qtyByItem(rows, items, aliases, overrides) {
     const qty = items.map(() => 0), pending = [];
     const matches = O.matchRows(rows, items, aliases || {}, overrides || {});
@@ -163,48 +174,18 @@
     });
     return { qty, pending, matches };
   }
-  // Filas de la tabla de recepciones de un lote (Lotes.recepcionOf o el lote mismo)
-  function remitosRows(rec) {
-    const filas = (rec && rec.filas) || [];
-    return filas.filter((f) => f && String(f.nombre || "").trim() && typeof f.total === "number").map((f) => ({ name: f.nombre, key: O.keyOf(f.nombre), sum: f.total }));
-  }
-
-  // ---------- Comparación remitos vs despachos ----------
-  function compare(items, rem, desp) {
-    const lines = [];
-    items.forEach((it, i) => {
-      const a = rem.qty[i] || 0, b = desp.qty[i] || 0;
-      if (!a && !b) return;
-      lines.push({ i, desc: it.short || it.desc, remitos: a, despachos: b, diff: O.round(a - b, 3), ok: Math.abs(a - b) <= TOL });
-    });
-    const ok = lines.length > 0 && lines.every((l) => l.ok) && !rem.pending.length && !desp.pending.length;
-    return { lines, ok, pendingRem: rem.pending, pendingDesp: desp.pending };
-  }
 
   // ---------- Tabla de facturación ----------
   function billing(items, qty) {
     const rows = qty.map((q) => ({ sum: q || 0 })), matches = qty.map((_, i) => ({ target: i }));
     return O.buildInvoice(items, rows, matches);
   }
-  // Cantidades a facturar de una unidad: la tabla confirmada (despachos reales si no coincidía) o la de los remitos; si
-  // todavía no hay remitos, las del Excel de despachos. Devuelve {qty, source, pending}
+  // Cantidades a facturar de una unidad: las del Excel de despachos del período.
+  // Devuelve {qty, pending, source: "excel" | "none", info, error, sheet}
   function quantities(unit, ctx, aliases) {
-    const items = unit.oc.items || [], f = unit.estado || {};
-    if (f.tablaReal && f.tablaReal.length) {
-      const q = qtyByItem(f.tablaReal.map((r) => ({ name: r.nombre, key: O.keyOf(r.nombre), sum: r.total })), items, aliases);
-      return { qty: q.qty, pending: q.pending, source: "real" };
-    }
-    if (f.remitos && f.remitos.length) {                            // totales de la tabla de recepciones confirmada
-      const q = qtyByItem(f.remitos.map((r) => ({ name: r.nombre, key: O.keyOf(r.nombre), sum: r.total })), items, aliases);
-      if (q.qty.some((v) => v > 0)) return { qty: q.qty, pending: q.pending, source: "remitos" };
-    }
-    if (unit.lote && unit.recepcion) {
-      const q = qtyByItem(remitosRows(unit.recepcion), items, aliases);
-      if (q.qty.some((v) => v > 0)) return { qty: q.qty, pending: q.pending, source: "remitos" };
-    }
-    const d = despachos(unit, ctx);
-    if (!d.error && d.rows.length) { const q = qtyByItem(d.rows, items, aliases); return { qty: q.qty, pending: q.pending, source: "excel", info: d.info }; }
-    return { qty: items.map(() => 0), pending: [], source: "none", error: d.error };
+    const items = unit.oc.items || [], d = despachos(unit, ctx);
+    if (!d.error && d.rows.length) { const q = qtyByItem(d.rows, items, aliases); return { qty: q.qty, pending: q.pending, source: "excel", info: d.info || "", sheet: d.sheet || "", auto: !!d.auto, warnings: d.warnings || [] }; }
+    return { qty: items.map(() => 0), pending: [], source: "none", error: d.error || "No hay despachos de este período en el Excel.", needSheet: !!d.needSheet };
   }
 
   // ---------- Planilla de Facturación ----------
@@ -213,12 +194,12 @@
     if (unit.cliente === "grupol") return "Grupo L (sem " + rangoCorto(unit.periodo) + ")";
     return ("Cook Master OC " + unit.oc.numero + " (" + rangoCorto(unit.periodo) + ") " + sedeLabel(unit.oc)).trim();
   }
-  // Control de la factura leída contra la tabla de facturación
+  // Control de la factura leída contra la tabla de facturación. sinTabla: no hay cantidades para comparar el total.
   function checkInvoice(inv, bill, cliente) {
     const out = [];
     if (!inv || !inv.ok) return { ok: false, notes: ["No pude leer el importe total de la factura."] };
-    const tol = Math.max(1, (bill.total || 0) * 0.0005);
-    if (bill && bill.total > 0) {
+    const tol = Math.max(1, ((bill && bill.total) || 0) * 0.0005), sinTabla = !(bill && bill.total > 0);
+    if (!sinTabla) {
       const d = O.round(inv.total - bill.total, 2);
       if (Math.abs(d) > tol) out.push("El total de la factura ($ " + O.fmtMoney(inv.total) + ") no coincide con la tabla de facturación ($ " + O.fmtMoney(bill.total) + "): diferencia $ " + O.fmtMoney(Math.abs(d)) + ".");
     }
@@ -227,9 +208,9 @@
       if (!okRec) out.push("La factura está a nombre de «" + inv.receptor + "», que no parece " + CLIENTES[cliente].nombre + ".");
     }
     if (inv.sign < 0) out.push("Es una nota de crédito: en la planilla se anota en negativo.");
-    return { ok: out.length === 0, notes: out };
+    return { ok: out.length === 0, notes: out, sinTabla };
   }
-  // Fila para la planilla (la columna FC y REMITOS ENV se completan al enviar)
+  // Fila para la planilla (las columnas REMITOS ENV y FC quedan como estén: la página ya no manda mails)
   function filaPlanilla(unit, inv, descr) {
     const s = inv.sign < 0 ? -1 : 1, F = req("./factparse.js", "FactParse");
     return {
@@ -240,31 +221,19 @@
   }
 
   // ---------- Progreso de una unidad ----------
-  // Devuelve {pasos: [{id, label, estado: "hecho"|"listo"|"falta"|"no", texto}], hechos, total, porcentaje, siguiente}
+  // Pasos: Excel (despachos del período en Drive) y Factura (PDF en Drive + fila en la planilla).
+  // Devuelve {pasos: [{id, label, estado: "hecho" | "listo" | "falta", texto}], completa, siguiente}
   function progress(unit) {
-    const l = unit.lote, f = unit.estado || {}, gl = unit.cliente === "grupol";
-    const pasos = [];
-    const sinRem = gl && !!f.sinRemitos && !(f.pdf && f.pdf.id); // Grupo L: período facturado sin escanear remitos
-    const pdfOk = !!(f.pdf && f.pdf.id) || !!unit.pdfEnDrive || sinRem;
-    pasos.push({ id: "remitos", label: "Remitos", estado: pdfOk ? "hecho" : l ? "listo" : "falta",
-      texto: sinRem ? "Sin remitos (se factura con el Excel)" : pdfOk ? "PDF en Drive" + (f.confirmacion === "real" ? " (con despachos reales)" : f.confirmacion === "sin-excel" ? " (sin Excel para comparar)" : "") : l ? "Escaneados: falta confirmar la tabla" : unit.started ? "Faltan escanear" : "Período sin empezar" });
-    const fac = f.factura;
-    pasos.push({ id: "factura", label: "Factura", estado: fac ? "hecho" : pdfOk ? "listo" : "falta",
-      texto: fac ? "N.º " + (fac.nro || fac.numero) + " · $ " + O.fmtMoney(fac.total) + (f.planilla && f.planilla.fila ? " · en la planilla" : "") : pdfOk ? "Lista para facturar" : "Falta" });
-    let env;
-    if (gl) env = { id: "envio", label: "WhatsApp", estado: f.wpp ? "hecho" : fac ? "listo" : "falta", texto: f.wpp ? "Factura enviada por WhatsApp" : fac ? "Falta mandar la factura" : "Falta" };
-    else {
-      const canal = f.envio === "mail" ? "Mail" : f.envio === "portal" ? "Portal" : "";
-      const ready = pdfOk && fac && f.envio && (f.envio === "portal" || (f.factura && f.factura.id));
-      env = { id: "envio", label: "Mail", estado: f.mail && f.mail.enviado ? "hecho" : ready ? "listo" : "falta",
-        texto: f.mail && f.mail.enviado ? "Enviado (" + canal.toLowerCase() + ")" : ready ? "Listo para enviar (" + canal.toLowerCase() + ")" : fac && !f.envio ? "Elegí Portal o Mail" : "Falta" };
-    }
-    pasos.push(env);
-    const hechos = pasos.filter((p) => p.estado === "hecho").length;
-    const sig = pasos.find((p) => p.estado !== "hecho");
-    return { pasos, hechos, total: pasos.length, porcentaje: Math.round(hechos / pasos.length * 100), completa: hechos === pasos.length, siguiente: sig ? sig.id : null };
+    const f = unit.estado || {}, x = unit.excel || {}, fac = f.factura, fila = !!(f.planilla && f.planilla.fila);
+    const pasos = [
+      { id: "excel", label: "Excel", estado: x.ok ? "hecho" : "falta", texto: x.ok ? "Despachos del período en el Excel" : x.texto || "Falta el Excel de despachos" },
+      { id: "factura", label: "Factura", estado: fac && fila ? "hecho" : fac || x.ok ? "listo" : "falta",
+        texto: fac ? "N.º " + (fac.nro || fac.numero) + " · $ " + O.fmtMoney(fac.total) + (fila ? " · en la planilla" : " · falta la fila en la planilla") : x.ok ? "Lista para facturar" : "Falta cargar la factura" }
+    ];
+    const completa = !!(fac && fila);
+    return { pasos, completa, factura: !!fac, siguiente: completa ? null : "factura" };
   }
 
-  const api = { CLIENTES, clienteDe, TOL, SEDE_PLANILLA, sedeLabel, sedeNombre, ocRecord, periodsFor, esActual, periodoActual, units, unitKey, loteFor, despachos, qtyByItem, remitosRows, compare, billing, quantities, descripcion, rangoCorto, checkInvoice, filaPlanilla, progress, ended };
+  const api = { CLIENTES, clienteDe, SEDE_PLANILLA, sedeLabel, sedeNombre, ocRecord, periodsFor, esActual, periodoActual, units, unitKey, despachos, qtyByItem, billing, quantities, descripcion, rangoCorto, checkInvoice, filaPlanilla, progress, ended };
   if (typeof module === "object" && module.exports) module.exports = api; else root.Flujo = api;
 })(typeof self !== "undefined" ? self : this);

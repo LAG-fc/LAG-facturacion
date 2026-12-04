@@ -1,5 +1,5 @@
-PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 6 (para la página v9.1)
-=========================================================================
+PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 6 (sirve para la página v9.1 en adelante, también la v10.0)
+============================================================================================================
 
 QUÉ ES
 - Es un pequeño programa de Google (Apps Script) que hace de "puente" entre la página y tu cuenta de Google.
@@ -22,6 +22,9 @@ QUÉ ES
   · Después de mandar los mails completa en la fila de esa factura las columnas "REMITOS ENV" (si) y
     "FC (MAIL O PORTAL)" (portal / mail / wpp).
   · Manda los mails (o los deja como borrador) SOLO a cuentasapagar@cook-master.com.ar, con los PDF de Drive adjuntos.
+- Desde la página v10.0 se usan solo tres cosas: leer las OC y los Excel, guardar la factura en la carpeta del
+  período y agregar su fila en la planilla. Lo de los remitos y los mails sigue en el código del puente (no hace
+  falta cambiarlo ni volver a publicarlo), pero la página ya no lo usa.
 
 ANTES DE EMPEZAR (una sola vez)
 - La planilla de Facturación es de otra cuenta (te la compartieron). Para que el puente pueda agregar filas,
@@ -67,8 +70,6 @@ CREAR EL PUENTE DESDE CERO (si no tenías uno)
 PREGUNTAS FRECUENTES
 - ¿Es seguro? El puente solo responde si la página le manda la clave correcta. Solo entrega archivos de la carpeta
   Facturacion y de las carpetas OC-año; solo manda mails a la dirección de Cook Master de la lista; nunca borra nada.
-- ¿Quiero mandar los mails a otra dirección? En Código.gs buscá "destinatarios" y cambiá (o agregá, entre comillas y
-  separado por coma) el correo. Después hacé el paso 8.
 - ¿Se reordenan las hojas de la planilla? El puente usa la 1.ª hoja para Grupo L y la 2.ª para Cook Master. Si eso
   cambia, en Código.gs, en "hojas", escribí entre las comillas de "nombre" el nombre exacto de cada hoja.
-- Prefiero revisar los mails antes de que salgan: en la página, Ajustes > Envíos > "Dejarlos como borrador en Gmail".
+- ¿Hay que actualizar el puente para la página v10.0? No: la v10.0 usa el mismo puente v6.

@@ -1,5 +1,39 @@
-FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 9.2
-====================================================
+FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.0
+=====================================================
+
+NOVEDADES v10.0 · PÁGINA NUEVA, MÁS SIMPLE: SOLO DRIVE Y FACTURAS
+- SE QUITÓ el escaneo de remitos (cámara, recorte, filtros, "Guardar remitos", PDF guardados y la tabla de
+  recepciones). También se quitaron "Enviar mails", el envío por WhatsApp y la elección «Portal» / «Mail».
+- QUEDA SOLO ESTO:
+  1. LEER DRIVE: al abrir la página se leen solas las OC y los Excel de despachos de
+     Compartido conmigo / Facturacion / <Mes> / Cook Master y Grupo L (mes anterior, actual y siguiente).
+     Botón «Buscar OC en Drive» (o el botón "Drive" de arriba) para volver a leer.
+  2. CARGAR LAS FACTURAS: cada OC y período tiene su pantalla «Factura»: la tabla de facturación (cantidades del
+     Excel de despachos, precios e IVA de la OC) y el lugar para cargar el PDF de ARCA. La página lee la factura,
+     la compara con la tabla, la guarda en Drive (Mi unidad / OC-<año> / <Cliente> / <MES> / <período>) y agrega
+     la fila en la planilla de Facturación (Grupo L → 1.ª hoja, Cook Master → 2.ª hoja).
+- INICIO: arriba, el período a facturar hoy de cada cliente, cuántas facturas de ese período ya están en la planilla
+  y el botón «Abrir la planilla de Facturación». Abajo, las OC agrupadas por mes, con un renglón por período
+  (quincena o semana) y su botón: «Cargar factura», «Agregar a la planilla» (si la factura ya está en Drive pero
+  falta la fila) o «Ver». Filtros: «Ahora» (lo que se factura hoy), «Pendientes» y «Todas»; y por cliente.
+- Después de guardar una factura aparece el botón «Siguiente: OC …» para ir directo a la próxima que falta.
+- Si el Excel de despachos todavía no está o no se encuentra la hoja de la sede, igual se puede cargar la factura
+  (avisa que no puede comparar el total).
+- GRUPO L: el Excel de la semana del 30/11 al 5/12 dice en el encabezado «DEL 30/12/2026 AL 05/12/2026» (error de
+  tipeo). Ahora la página lo corrige sola, y ya no aparece un "30 al 30/11" pendiente que nunca se podía completar:
+  un pedazo de semana que ya pasó sin ninguna entrega no se muestra.
+- NO HACE FALTA tocar el puente de Google (sigue en la versión 6) ni las reglas de Firebase.
+- Lo ya hecho no se pierde: las facturas cargadas, las filas de la planilla y el avance de cada OC siguen igual.
+- OPCIONAL (para liberar espacio): las fotos de remitos que se habían guardado en Firebase ya no se borran solas.
+  Si querés borrarlas: console.firebase.google.com > tu proyecto > Firestore Database > usuarios > (cada cuenta) >
+  lotes > tres puntitos > "Eliminar colección". NO borres "unidades" (ahí está el avance de cada OC).
+- Archivos CAMBIADOS: index.html, styles.css, app.js, auth.js, drive.js, facturas.js, inicio.js, flujo.js,
+  period.js, grupol.js, unidades-store.js, sw.js, manifest.webmanifest, INSTRUCCIONES-USUARIOS.txt,
+  puente-google/INSTRUCCIONES-PUENTE.txt, CLAUDE.md, LEEME-PUBLICAR.txt.
+- Archivos BORRADOS (ya no se usan): scanner.js, lotes.js, lotes-store.js, crop.js, enhance.js, pdf.js,
+  logo-pdf.js, mails.js.
+- No hay archivos nuevos.
+- En el celular: abrí la aplicación con internet y cerrala y abrila dos veces. Arriba tiene que decir v10.0.
 
 NOVEDADES v9.2 · GRUPO L PUEDE FACTURARSE SIN ESCANEAR LOS REMITOS
 - Grupo L no siempre pide los remitos. Ahora, en Facturas (y desde Inicio, botón «Sin remitos»), cada semana de

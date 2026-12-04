@@ -1,4 +1,4 @@
-// auth.js — Ingreso y registro de usuarios (v8.2; acceso a la cuenta para los PDF guardados desde v8.3).
+// auth.js — Ingreso y registro de usuarios (v8.2; acceso a la cuenta para guardar el avance de la facturación).
 //
 // Usa Firebase, plan gratuito "Spark" (sin tarjeta de crédito):
 //   · Firebase Authentication guarda las cuentas (correo y contraseña cifrada por Google) y envía los correos
@@ -6,7 +6,7 @@
 //   · Cloud Firestore guarda el perfil de cada persona en la colección "usuarios": nombre, correo, estado
 //     (pendiente / aprobado / deshabilitado) y rol (usuario / admin). Lo protegen las reglas de firestore.rules.
 //
-// La aplicación (cámara, remitos y facturación) queda oculta hasta que la cuenta esté aprobada por un administrador.
+// La aplicación (OC de Drive y carga de facturas) queda oculta hasta que la cuenta esté aprobada por un administrador.
 // Sin internet: si la sesión ya estaba iniciada en este dispositivo, se usa el último perfil verificado.
 // Configuración: firebase-config.js. Paso a paso: INSTRUCCIONES-USUARIOS.txt.
 (() => {
@@ -40,7 +40,7 @@
     user: () => currentUser,
     profile: () => profile,
     isAdmin: () => !!(profile && profile.rol === "admin" && profile.estado === "aprobado"),
-    // Acceso a la base de datos de la cuenta (lo usa lotes-store.js). null sin sesión o sin cuenta aprobada.
+    // Acceso a la base de datos de la cuenta (lo usa unidades-store.js). null sin sesión o sin cuenta aprobada.
     cloud: () => (db && currentUser && profile && profile.estado === "aprobado" && profile.uid === currentUser.uid ? { db, uid: currentUser.uid } : null),
     signOut: () => logout(true)
   };
@@ -364,12 +364,8 @@
 
   // ---------- Cerrar sesión ----------
   async function logout(ask) {
-    if (ask && unlocked && window.RemitosApp && window.RemitosApp.askConfirm) {
-      const n = (window.RemitosApp.pages && window.RemitosApp.pages().length) || 0;
-      let extra = n ? "\n\nAtención: hay " + n + (n === 1 ? " remito escaneado" : " remitos escaneados") + " en pantalla que se van a perder si no los guardaste." : "";
-      const up = window.LotesStore ? await window.LotesStore.pendingCount().catch(() => 0) : 0;
-      if (up) extra += "\n\n" + (up === 1 ? "Hay 1 PDF guardado que todavía no se subió" : "Hay " + up + " PDF guardados que todavía no se subieron") + " a tu cuenta: queda" + (up === 1 ? "" : "n") + " en este dispositivo y se sube" + (up === 1 ? "" : "n") + " cuando vuelvas a iniciar sesión acá con internet.";
-      if (!(await window.RemitosApp.askConfirm("¿Cerrar la sesión en este dispositivo?" + extra, "Cerrar sesión", "Cancelar"))) return;
+    if (ask && unlocked && window.App && window.App.askConfirm) {
+      if (!(await window.App.askConfirm("¿Cerrar la sesión en este dispositivo?", "Cerrar sesión", "Cancelar"))) return;
     }
     store.del(CACHE_KEY);
     store.del(SKIP_KEY, sessionStorage);
@@ -490,7 +486,7 @@
       "hacer-admin": "¿Hacer administrador a " + name + "? Va a poder aprobar, deshabilitar y nombrar administradores a otras personas."
     }[act];
     if (!changes) return;
-    if (ask && window.RemitosApp && !(await window.RemitosApp.askConfirm(ask, "Confirmar", "Cancelar"))) return;
+    if (ask && window.App && !(await window.App.askConfirm(ask, "Confirmar", "Cancelar"))) return;
     usersMsg.textContent = "";
     row.querySelectorAll("button").forEach((x) => { x.disabled = true; });
     try {

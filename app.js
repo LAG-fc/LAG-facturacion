@@ -1,31 +1,29 @@
-// app.js — Armazón de la aplicación (v9.0): ajustes del dispositivo, navegación entre Inicio y las tres secciones
-// (Remitos, Facturas, Enviar mails), avisos y preguntas, y un canal de eventos para que los módulos se avisen cambios.
+// app.js — Armazón de la aplicación (v10.0): ajustes del dispositivo, navegación entre las dos pantallas
+// (Inicio: las OC leídas de Drive; Factura: la tabla de facturación y la carga de la factura de una OC y período),
+// avisos y preguntas, y un canal de eventos para que los módulos se avisen cambios.
 (() => {
   "use strict";
-  const APP_VERSION = "9.2";
+  const APP_VERSION = "10.0";
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // ---------------------------------------------------------------- ajustes (por dispositivo)
-  const DEFAULT_CATALOG = [
-    "PAN MIGNON BLANCO", "PAN MIGNON DE SALVADO", "PAN FRANCES", "PAN MIGNON BLANCO SIN SAL",
-    "PAN DE SALVADO SIN SAL", "FIGACITAS DE MANTECA", "LIBRITOS DE GRASA", "BIZCOCHUELO DE VAINILLA 50 X 80",
-    "MEDIALUNAS DE MANTECA", "MEDIALUNAS PARA RELLENAR", "PAN DE HAMBURGUESA", "PEBETE",
-    "SANDWICH DE MIGA TRIPLE", "PIONONO", "PREPIZZA", "PAN ARABE", "PAN DE MOLDE CON SEMILLA", "PAN CIABATTA"
-  ];
-  const DEFAULTS = { autoCrop: true, filterMode: "mejorado", periodMode: "semanal", bridgeUrl: "", bridgeKey: "", hiRes: true, catalog: DEFAULT_CATALOG.join("\n"), oc: "", mailModo: "enviar", wppNumero: "", unidad: "" };
+  // Solo el puente a Google. Los nombres "bridgeUrl" y "bridgeKey" no se cambian: los dispositivos ya los tienen.
+  const DEFAULTS = { bridgeUrl: "", bridgeKey: "" };
+  const VIEJOS = ["apiKey", "sensitivity", "decimals", "catalogVersion", "lector", "zones", "lecturaPreguntar", "catalog", "hiRes", "autoCrop",
+    "filterMode", "periodMode", "oc", "unidad", "mailModo", "wppNumero"];                       // ajustes de las versiones con escáner y mails
   let settings = { ...DEFAULTS };
   function loadSettings() {
     try {
       const st = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("settings") || "{}") };
-      ["apiKey", "sensitivity", "decimals", "catalogVersion", "lector", "zones", "lecturaPreguntar"].forEach((k) => delete st[k]);   // restos de versiones anteriores
-      ["visionUsage", "rlV8", "despDia", "totals", "lecturaAlias"].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* nada */ } });
+      VIEJOS.forEach((k) => delete st[k]);
+      ["visionUsage", "rlV8", "despDia", "totals", "lecturaAlias", "factSel"].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* nada */ } });
       return st;
     } catch (e) { return { ...DEFAULTS }; }
   }
   function saveSettings() { try { localStorage.setItem("settings", JSON.stringify(settings)); } catch (e) { /* nada */ } }
-  const catalogList = () => String(settings.catalog || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-  const bridgeReady = () => /^https:\/\/script\.google(usercontent)?\.com\//.test(String(settings.bridgeUrl || "").trim()) && !!String(settings.bridgeKey || "").trim();
+  const URL_OK = /^https:\/\/script\.google(usercontent)?\.com\//;
+  const bridgeReady = () => URL_OK.test(String(settings.bridgeUrl || "").trim()) && !!String(settings.bridgeKey || "").trim();
 
   // ---------------------------------------------------------------- eventos entre módulos
   const listeners = new Map();
@@ -33,7 +31,7 @@
   const emit = (evt, data) => (listeners.get(evt) || []).forEach((fn) => { try { fn(data); } catch (e) { console.error(e); } });
 
   // ---------------------------------------------------------------- avisos y preguntas
-  // Los cuadros nativos (alert/confirm) congelan la cámara en el celular, por eso no se usan.
+  // Cuadros propios (no los alert/confirm del navegador, que en el iPhone se ven mal y no se pueden escribir en voseo).
   const msgDialog = $("msgDialog"), msgText = $("msgText"), msgOk = $("msgOk"), msgCancel = $("msgCancel");
   function askConfirm(text, okLabel, cancelLabel) {
     return new Promise((resolve) => {
@@ -64,63 +62,58 @@
   }
 
   // ---------------------------------------------------------------- navegación
-  // #inicio · #remitos · #facturas · #mails (el botón "atrás" del celular también funciona)
-  const VIEWS = { inicio: $("vInicio"), remitos: $("vRemitos"), facturas: $("vFacturas"), mails: $("vMails") };
-  const params = {};
-  let current = "";
-  function go(view, p) {
-    if (!VIEWS[view]) view = "inicio";
-    if (p) params[view] = p;
-    if (location.hash.slice(1) !== view) location.hash = view;
-    else show(view);
+  // #inicio · #factura/<clave de la unidad> (el botón "atrás" del celular también funciona)
+  const VIEWS = { inicio: $("vInicio"), factura: $("vFactura") };
+  let current = "", currentArg = "";
+  const hashOf = (view, arg) => view + (arg ? "/" + encodeURIComponent(arg) : "");
+  function parse(h) {
+    const s = String(h || "").replace(/^#/, ""), i = s.indexOf("/");
+    const view = i < 0 ? s : s.slice(0, i);
+    let arg = "";
+    if (i >= 0) { try { arg = decodeURIComponent(s.slice(i + 1)); } catch (e) { arg = ""; } }
+    return VIEWS[view] ? { view, arg } : { view: "inicio", arg: "" };
   }
-  function show(view) {
-    if (!VIEWS[view]) view = "inicio";
-    const changed = view !== current;
-    current = view;
+  function go(view, arg) {
+    const h = hashOf(view, arg);
+    if (location.hash.slice(1) !== h) location.hash = h;
+    else show(h);
+  }
+  function show(h) {
+    const { view, arg } = parse(h);
+    const changed = view !== current || arg !== currentArg;
+    current = view; currentArg = arg;
     Object.keys(VIEWS).forEach((k) => { VIEWS[k].hidden = k !== view; });
     $("viewTitle").textContent = VIEWS[view].dataset.title || "Facturación";
     $("backBtn").hidden = view === "inicio";
     document.title = (view === "inicio" ? "Facturación" : VIEWS[view].dataset.title) + " · LAG Panificados";
-    if (window.RemitosApp) window.RemitosApp.setActive(view === "remitos" && unlocked);
-    const p = params[view]; delete params[view];
-    emit("view", { view, params: p || null, changed });
+    emit("view", { view, arg, changed });
     if (changed) window.scrollTo(0, 0);
   }
-  window.addEventListener("hashchange", () => { if (unlocked) show(location.hash.slice(1)); });
+  window.addEventListener("hashchange", () => { if (unlocked) show(location.hash); });
   $("backBtn").addEventListener("click", () => go("inicio"));
   $("brandLink").addEventListener("click", (e) => { e.preventDefault(); go("inicio"); });
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-go]");
-    if (b && !b.closest("#authScreen")) { e.preventDefault(); go(b.dataset.go, b.dataset.unit ? { unit: b.dataset.unit } : null); }
+    if (b && !b.closest("#authScreen")) { e.preventDefault(); go(b.dataset.go, b.dataset.unit || ""); }
   });
 
   // ---------------------------------------------------------------- ajustes (diálogo)
   const settingsDialog = $("settingsDialog");
   $("settingsBtn").addEventListener("click", () => {
-    $("catalogInput").value = settings.catalog;
-    $("hiResChk").checked = !!settings.hiRes;
     $("bridgeUrl").value = settings.bridgeUrl || "";
     $("bridgeKey").value = settings.bridgeKey || "";
-    $("mailModo").value = settings.mailModo === "borrador" ? "borrador" : "enviar";
-    $("wppNumero").value = settings.wppNumero || "";
     $("bridgeMsg").textContent = ""; $("bridgeMsg").className = "bridge-msg";
     settingsDialog.showModal();
   });
   $("cancelSettings").addEventListener("click", () => settingsDialog.close());
   $("saveSettings").addEventListener("click", () => {
     const before = settings.bridgeUrl + "|" + settings.bridgeKey;
-    settings.catalog = $("catalogInput").value;
-    settings.hiRes = $("hiResChk").checked;
     settings.bridgeUrl = $("bridgeUrl").value.trim();
     settings.bridgeKey = $("bridgeKey").value.trim();
-    settings.mailModo = $("mailModo").value;
-    settings.wppNumero = $("wppNumero").value.replace(/\D+/g, "");
     saveSettings();
     settingsDialog.close();
     emit("settings", { bridgeChanged: before !== settings.bridgeUrl + "|" + settings.bridgeKey });
   });
-  $("resetCatalog").addEventListener("click", () => { $("catalogInput").value = DEFAULT_CATALOG.join("\n"); });
   $("driveReset").addEventListener("click", async () => {
     settingsDialog.close();
     if (await askConfirm("¿Volver a leer todas las OC y los Excel de Drive desde cero? (no se borra nada de Drive ni de la planilla)", "Sí, volver a leer", "Cancelar")) emit("drive:reset");
@@ -128,13 +121,13 @@
   $("bridgeTest").addEventListener("click", async () => {
     const url = $("bridgeUrl").value.trim(), key = $("bridgeKey").value.trim(), msg = $("bridgeMsg");
     const say = (t, good) => { msg.textContent = t; msg.className = "bridge-msg " + (good ? "good" : "bad"); };
-    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { say("La dirección debe empezar con https://script.google.com/…", false); return; }
+    if (!URL_OK.test(url)) { say("La dirección debe empezar con https://script.google.com/…", false); return; }
     if (!key) { say("Falta la clave.", false); return; }
     say("Probando…", true);
     try {
       const res = await fetch(url + (url.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(key), { redirect: "follow" });
       const out = await res.json();
-      if (out.ok && (out.version || 0) >= 6) say("Conexión correcta ✔ (puente v" + out.version + ", mails a " + out.destinatario + ")", true);
+      if (out.ok && (out.version || 0) >= 6) say("Conexión correcta ✔ (puente v" + out.version + ")", true);
       else if (out.ok) say("Conecta, pero el puente es la versión " + (out.version || "anterior") + ": actualizalo a la 6 (INSTRUCCIONES-PUENTE.txt).", false);
       else say(out.error === "Clave incorrecta" ? "La clave no coincide con la del puente." : "El puente respondió: " + out.error, false);
     } catch (e) { say("No se pudo conectar. Revisá internet, la dirección y que el acceso sea “Cualquier persona”.", false); }
@@ -155,14 +148,7 @@
     navigator.serviceWorker.register("sw.js").catch((e) => console.warn("No se pudo registrar el service worker:", e));
   }
 
-  // ---------------------------------------------------------------- descargar y compartir archivos
-  function downloadBlob(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-  }
+  // ---------------------------------------------------------------- archivos
   const blobToBase64 = (blob) => new Promise((res, rej) => {
     const r = new FileReader();
     r.onload = () => res(String(r.result).split(",")[1] || "");
@@ -173,17 +159,16 @@
 
   // ---------------------------------------------------------------- inicio
   settings = loadSettings();
-  if (settings.periodMode !== "quincenal") settings.periodMode = "semanal";
-  saveSettings();                                   // limpia del navegador los datos de versiones anteriores
+  saveSettings();                                   // limpia del navegador los ajustes de versiones anteriores
   $("verTag").textContent = "v" + APP_VERSION;
   $("verLabel").textContent = APP_VERSION;
   let unlocked = false;
-  const start = () => { unlocked = true; emit("unlock"); show(location.hash.slice(1) || "inicio"); };
+  const start = () => { unlocked = true; emit("unlock"); show(location.hash); };
 
   window.App = {
-    version: APP_VERSION, esc, on, emit, go, current: () => current,
-    settings: () => settings, saveSettings, catalog: catalogList, defaultCatalog: () => DEFAULT_CATALOG.slice(), bridgeReady,
-    askConfirm, showMessage, toast, downloadBlob, blobToBase64, b64ToBytes,
+    version: APP_VERSION, esc, on, emit, go, current: () => current, currentArg: () => currentArg,
+    settings: () => settings, saveSettings, bridgeReady,
+    askConfirm, showMessage, toast, blobToBase64, b64ToBytes,
     isUnlocked: () => unlocked
   };
   // Se arranca cuando todos los módulos ya cargaron (los <script> van en orden y este evento llega al final).

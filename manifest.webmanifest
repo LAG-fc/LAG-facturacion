@@ -1,7 +1,7 @@
 {
-  "name": "Escáner de Remitos · LAG Panificados",
-  "short_name": "Remitos",
-  "description": "Escaneá los remitos con la cámara, cargá las cantidades recepcionadas y guardá todo en un PDF.",
+  "name": "Facturación · LAG Panificados",
+  "short_name": "Facturación",
+  "description": "Órdenes de compra de Google Drive y carga de las facturas en la planilla de Facturación.",
   "start_url": "./index.html",
   "scope": "./",
   "id": "./index.html",

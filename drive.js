@@ -1,9 +1,10 @@
-// drive.js — Conexión con Google Drive a través del puente (Apps Script) y datos leídos de Drive (v9.0).
+// drive.js — Conexión con Google Drive a través del puente (Apps Script) y datos leídos de Drive (v10.0).
 //   · window.Puente: llamadas al puente ({key, action, ...} por POST, texto plano para evitar la verificación CORS).
 //   · window.Datos: al abrir la página lee "Compartido conmigo / Facturacion / <Mes> / <Cliente>" del mes anterior,
 //     el actual y el siguiente: las OC (PDF) y los Excel de despachos de Cook Master y de Grupo L. Los archivos se
 //     guardan en el dispositivo (IndexedDB) y solo se bajan los nuevos o los que cambiaron.
-//     Arma las "unidades de facturación" (OC + período) con su progreso (flujo.js).
+//     Arma las "unidades de facturación" (OC + período) con su progreso (flujo.js) y mira qué facturas ya están
+//     guardadas en Mi unidad / OC-<año> (acción "carpetas" del puente).
 (() => {
   "use strict";
   const A = window.App, P = window.Period, O = window.OcParse, F = window.Flujo, G = window.GrupoL, U = window.UnidadesStore, $ = (id) => document.getElementById(id);
@@ -31,7 +32,7 @@
   }
   let bridgeVersion = 0;
   // Guarda un PDF en Mi unidad / OC-<año> / <Cliente> / <MES> / <período> (puente v6 en adelante).
-  // p: {tipo: "remitos" | "factura", oc, cliente, periodo (objeto Period), nombre, pdf (base64)}
+  // p: {tipo: "factura", oc, cliente, periodo (objeto Period), nombre, pdf (base64)}
   async function subir(p) {
     if (bridgeVersion < 6) await call({ action: "ping" }, 60000);
     if (bridgeVersion < 6) throw new Error("Para guardar en las carpetas nuevas (OC-año / Cliente / MES / período) hay que actualizar el puente de Google a la versión 6 (INSTRUCCIONES-PUENTE.txt). No se guardó nada.");
@@ -197,8 +198,9 @@
           }
           if (cid === "grupol" && xls.length) {
             const prevW = new Map(((((state.meses.find((x) => x.anio === m.anio && x.mes === m.mes) || {}).clientes || {}).grupol || {}).semanas || []).map((w) => [w.id, w]));
-            const need = xls.filter((f) => { const w = prevW.get(f.id); return !w || w.updated !== f.updated || opts.full; });
-            xls.forEach((f) => { const w = prevW.get(f.id); if (w && w.updated === f.updated && !opts.full) c.semanas.push(w); });
+            const sirve = (w, f) => w && w.updated === f.updated && w.v === G.VERSION && !opts.full;   // ya leído con este lector
+            const need = xls.filter((f) => !sirve(prevW.get(f.id), f));
+            xls.forEach((f) => { const w = prevW.get(f.id); if (sirve(w, f)) c.semanas.push(w); });
             if (need.length) {
               say("Grupo L " + m.nombre.toLowerCase() + ": leyendo " + need.length + (need.length === 1 ? " Excel semanal…" : " Excel semanales…"));
               const bytes = await bytesOf(need, say);
@@ -232,7 +234,7 @@
       busy = false; chipIdle(); A.emit("drive:busy", false); A.emit("datos");
     }
   }
-  // Qué hay en la carpeta de cada OC (Mi unidad / OC-año / Cliente / OC-número)
+  // Qué facturas de cada OC ya están en Mi unidad (OC-año / Cliente / MES / período, y las carpetas de antes)
   async function syncCarpetas(only) {
     const items = (only || allOcs()).map((r) => ({ oc: r.numero, cliente: r.cliente, anio: r.anio, mes: r.mes }));
     if (!items.length) return;
@@ -252,29 +254,18 @@
   }
   // Archivos de la carpeta de una OC
   const carpetaDe = (cliente, oc) => state.carpetas[cliente + "|" + P.cleanOc(oc)] || null;
-  function pdfRemitos(u) {
-    const c = carpetaDe(u.cliente, u.oc.numero); if (!c) return null;
-    const base = P.fileName(u.oc.numero, u.periodo).toUpperCase();
-    return (c.archivos || []).find((a) => {
-      const n = String(a.name || "").toUpperCase().replace(/\.PDF$/, "");
-      if (n === base || n.indexOf(base + " (") === 0) return true;
-      const m = /REMITOS_(\d+)_AL_(\d+)/i.exec(a.ruta || "");          // estructura anterior: carpeta Remitos_1_al_15
-      return m && /pdf/i.test(a.mime) && Math.abs(Number(m[1]) - u.periodo.from) <= 1 && Math.abs(Number(m[2]) - u.periodo.to) <= 1;
-    }) || null;
-  }
+  // Facturas de ARCA (por el nombre del archivo) que ya están en las carpetas de la OC
   function facturasEnCarpeta(u) {
     const c = carpetaDe(u.cliente, u.oc.numero); if (!c) return [];
     return (c.archivos || []).filter((a) => window.FactParse.parseName(a.name)).map((a) => Object.assign({}, a, window.FactParse.parseName(a.name)));
   }
+  // Las unidades se arman de nuevo cuando cambia algo (Drive, ajustes de una OC, facturas guardadas) o cada minuto.
+  let memo = null, memoAt = 0;
+  A.on("datos", () => { memo = null; });
   function units() {
-    const lotes = window.Lotes ? window.Lotes.items() : [];
-    const list = F.units(scanForFlujo(), lotes, U.all(), new Date());
-    list.forEach((u) => {
-      u.recepcion = u.lote && window.Lotes ? window.Lotes.recepcionOf(u.lote) : null;
-      const pdf = pdfRemitos(u); u.pdfEnDrive = !!pdf; u.pdfDrive = pdf;
-      u.progreso = F.progress(u);
-    });
-    return list;
+    if (memo && Date.now() - memoAt < 60000) return memo;
+    memo = F.units(scanForFlujo(), U.all(), new Date(), ctx); memoAt = Date.now();
+    return memo;
   }
   const unitByKey = (k) => units().find((u) => u.key === k) || null;
 
@@ -290,6 +281,6 @@
   window.Datos = {
     sync, syncCarpetas, units, unitByKey, ctx, state: () => state, busy: () => busy, error: () => lastError, log: () => log,
     ocById, ocByNumber, allOcs, setAjuste, aliases, setAlias(rowKey, itemDesc) { const a = aliases(); a[rowKey] = O.keyOf(itemDesc); jset("ocAliases", a); A.emit("datos"); },
-    carpetaDe, facturasEnCarpeta, pdfRemitos, workbook, weeklies
+    carpetaDe, facturasEnCarpeta, workbook, weeklies, planilla: () => state.planilla
   };
 })();
