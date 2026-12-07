@@ -1,5 +1,5 @@
 // =====================================================================================================================
-// PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 7 (para la página v10.1)
+// PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 8 (para la página v10.2)
 // =====================================================================================================================
 // Se pega en un proyecto de Google Apps Script (script.google.com) y se implementa como "Aplicación web"
 // (Ejecutar como: Yo · Quién tiene acceso: Cualquier persona). Paso a paso: INSTRUCCIONES-PUENTE.txt.
@@ -15,8 +15,12 @@
 //   planillaAgregar  Agrega UNA fila nueva a la planilla de Facturación (nunca borra ni cambia filas existentes).
 //   planillaMarcar   En la fila de una factura, completa "REMITOS ENV" y "FC (MAIL O PORTAL)".
 //   enviarMail     Manda (o deja en borrador) un mail con PDF de Drive adjuntos, solo a los destinatarios de abajo.
+//   mails          Lee los mails de facturación de Gmail (los de los clientes y los que hablan de OC, facturas,
+//                  remitos, recepciones, el portal…), para la pantalla «Mails» de la página (v8).
+//   mailAdjunto    Devuelve un archivo adjunto de uno de esos mails (en base64) (v8).
+//   mailLeido      Marca como leída una conversación de facturación, cuando se abre en la página (v8).
 //
-// Nunca borra archivos ni filas. No modifica los Excel de despachos (solo los lee).
+// Nunca borra archivos, filas ni mails. No modifica los Excel de despachos (solo los lee).
 // =====================================================================================================================
 
 // 1) Escribí acá tu clave (la misma que pongas en la página, en Ajustes). Entre comillas, sin espacios.
@@ -31,9 +35,20 @@ const CONFIG = {
   hojas: { grupol: { nombre: "", indice: 0 }, cookmaster: { nombre: "", indice: 1 } },
   planillaEmpiezaCon: "Facturacion",                        // nombre de la planilla dentro de la carpeta Facturacion
   destinatarios: ["cuentasapagar@cook-master.com.ar"],     // únicos correos a los que el puente puede mandar mails
-  remitente: "LAG Panificados SRL"
+  remitente: "LAG Panificados SRL",
+  // Mails de facturación que se ven en la página (pantalla «Mails»). Solo se leen; abrir uno lo marca como leído.
+  mails: {
+    // Dominios de cada cliente: entran todas las conversaciones con alguien de esos dominios.
+    clientes: { cookmaster: ["cook-master.com.ar"], grupol: ["grupolargentina.com"] },
+    // Además, las conversaciones con estas palabras en el asunto (por ejemplo las de Gerencia o reenviadas).
+    asunto: ["OC", "FC", "NC", "factura", "facturas", "facturacion", "remito", "remitos", "recepcion", "nota de credito",
+      "orden de compra", "portal", "estado de cuenta", "despachos", "cobranza", "pago", "pagos", "retencion", "retenciones"],
+    // Se dejan afuera los avisos automáticos (remitente con alguna de estas palabras), salvo que sean de un cliente.
+    excluir: ["noreply", "no-reply", "donotreply", "notify", "notifications", "mailer-daemon", "workspace"],
+    dias: 60                                                 // cuántos días para atrás se leen (la página puede pedir otro número)
+  }
 };
-const VERSION = 7;
+const VERSION = 8;
 const MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
 
 // ---------------------------------------------------------------------------------------------------- entrada
@@ -48,7 +63,7 @@ function doPost(e) {
   try { req = JSON.parse((e && e.postData && e.postData.contents) || "{}"); } catch (err) { return json({ ok: false, error: "Pedido inválido." }); }
   if (!claveOk(req.key)) return json({ ok: false, error: claveError() });
   try {
-    const acciones = { escanear, files, carpetas, subir, planillaLeer, planillaAgregar, planillaMarcar, enviarMail, ping: () => ({ version: VERSION, destinatarios: CONFIG.destinatarios }) };
+    const acciones = { escanear, files, carpetas, subir, planillaLeer, planillaAgregar, planillaMarcar, enviarMail, mails, mailAdjunto, mailLeido, ping: () => ({ version: VERSION, destinatarios: CONFIG.destinatarios }) };
     const fn = acciones[req.action];
     if (!fn) return json({ ok: false, error: "Acción desconocida: " + req.action + ". ¿El puente es de otra versión? (este es el v" + VERSION + ")" });
     return json(Object.assign({ ok: true, version: VERSION }, fn(req)));
@@ -63,7 +78,7 @@ function doPost(e) {
 function autorizar() {
   const fac = carpetaFacturacion(), ss = planilla();
   const msg = "OK · carpeta: " + fac.getName().trim() + " · planilla: " + ss.getName().trim() + " (hojas: " + ss.getSheets().map((s) => s.getName()).join(", ") + ")" +
-    " · mails a: " + CONFIG.destinatarios.join(", ") + " · Gmail: " + GmailApp.getAliases().length + " alias";
+    " · mails a: " + CONFIG.destinatarios.join(", ") + " · Gmail: " + GmailApp.getAliases().length + " alias · mails de facturación (últimos " + CONFIG.mails.dias + " días): " + buscarHilos(CONFIG.mails.dias, "", 0, 50).hilos.length;
   console.log(msg);
   return msg;
 }
@@ -423,4 +438,108 @@ function enviarMail(req) {
   const opts = { attachments: blobs, name: CONFIG.remitente };
   if (req.borrador) GmailApp.createDraft(para, asunto, cuerpo, opts); else GmailApp.sendEmail(para, asunto, cuerpo, opts);
   return { para, borrador: !!req.borrador, adjuntos: blobs.length };
+}
+
+// ---------------------------------------------------------------------------------------------------- mails (v8)
+// Lectura de los mails de facturación de esta cuenta de Gmail. Solo conversaciones de facturación (ver CONFIG.mails):
+// con alguien de un cliente, o con una palabra de facturación en el asunto. Nunca borra, archiva ni manda nada.
+const MAX_TEXTO = 12000;                                   // caracteres de cada mail que se mandan a la página
+const MAX_ADJUNTO = 15 * 1024 * 1024;                      // adjuntos más grandes se abren desde Gmail
+
+function sinAcentos(s) { return String(s == null ? "" : s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
+function correosDe(s) { return (String(s || "").toLowerCase().match(/[^\s<>"',;:()\[\]]+@[^\s<>"',;:()\[\]]+\.[a-z]{2,}/g) || []); }
+function dominioCliente(email) {
+  const d = String(email).split("@")[1] || "", cl = CONFIG.mails.clientes;
+  for (const k in cl) if (cl[k].some((x) => d === x || d.slice(-(x.length + 1)) === "." + x)) return k;
+  return "";
+}
+let propiasCache = null;
+function cuentasPropias() {
+  if (!propiasCache) propiasCache = [Session.getEffectiveUser().getEmail()].concat(GmailApp.getAliases()).filter(Boolean).map((x) => x.toLowerCase());
+  return propiasCache;
+}
+function reAsunto() {
+  const ps = CONFIG.mails.asunto.map((p) => sinAcentos(p).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"));
+  return new RegExp("(^|[^a-z0-9])(" + ps.join("|") + ")([^a-z0-9]|$)", "i");
+}
+// Consulta de Gmail: {con alguien de un cliente, o con una palabra en el asunto}
+function consultaMails() {
+  const t = [];
+  Object.keys(CONFIG.mails.clientes).forEach((k) => CONFIG.mails.clientes[k].forEach((d) => t.push("from:" + d, "to:" + d, "cc:" + d)));
+  CONFIG.mails.asunto.forEach((p) => t.push("subject:" + (/\s/.test(p) ? '"' + p + '"' : p)));
+  return "{" + t.join(" ") + "} -in:chats";
+}
+// Palabras que escribe la persona en el buscador de la página: solo letras, números y . / - (nada de operadores)
+function limpiarBusqueda(s) {
+  return String(s || "").replace(/[^0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ@.\/\s-]/g, " ").split(/\s+/)
+    .filter((w) => w && !/^(or|and|around)$/i.test(w) && !/^-/.test(w)).slice(0, 8).map((w) => (/[\/.@-]/.test(w) ? '"' + w + '"' : w)).join(" ");
+}
+// ¿La conversación es de facturación? (se controla también acá, no solo con la consulta de Gmail)
+function esDeFacturacion(t, ms) {
+  const re = reAsunto(), ex = CONFIG.mails.excluir.map(sinAcentos);
+  let cliente = false, automatico = true;
+  for (const m of ms) {
+    const de = correosDe(m.getFrom())[0] || "";
+    if ([de].concat(correosDe(m.getTo()), correosDe(m.getCc())).some((e) => dominioCliente(e))) cliente = true;
+    if (!ex.some((x) => de.indexOf(x) >= 0)) automatico = false;
+  }
+  if (cliente) return true;
+  return !automatico && re.test(sinAcentos(t.getFirstMessageSubject()));
+}
+function adjuntosDe(m) { return m.getAttachments({ includeInlineImages: false, includeAttachments: true }); }
+function mensajeJson(m, propias) {
+  const de = m.getFrom(), deMail = correosDe(de)[0] || "", para = m.getTo(), cc = m.getCc();
+  const enviado = propias.indexOf(deMail) >= 0;
+  const aMi = enviado ? "" : correosDe(para).some((e) => propias.indexOf(e) >= 0) ? "para" : correosDe(cc).some((e) => propias.indexOf(e) >= 0) ? "cc" : "";
+  let texto = m.getPlainBody() || "";
+  const cortado = texto.length > MAX_TEXTO;
+  if (cortado) texto = texto.slice(0, MAX_TEXTO);
+  return {
+    id: m.getId(), de, para, cc, fecha: m.getDate().getTime(), enviado, aMi, sinLeer: m.isUnread(), texto, cortado,
+    adjuntos: adjuntosDe(m).map((a, i) => ({ i, nombre: a.getName(), tipo: a.getContentType(), tam: a.getSize() }))
+  };
+}
+function buscarHilos(dias, buscar, desde, max) {
+  const extra = limpiarBusqueda(buscar);
+  const q = consultaMails() + " newer_than:" + dias + "d" + (extra ? " " + extra : "");
+  const ts = GmailApp.search(q, desde, max + 1), mas = ts.length > max, lista = ts.slice(0, max);
+  const msgs = lista.length ? GmailApp.getMessagesForThreads(lista) : [];
+  const propias = cuentasPropias(), hilos = [];
+  lista.forEach((t, i) => {
+    const ms = msgs[i] || [];
+    if (!ms.length || !esDeFacturacion(t, ms)) return;
+    hilos.push({ id: t.getId(), asunto: t.getFirstMessageSubject(), fecha: t.getLastMessageDate().getTime(), sinLeer: t.isUnread(), destacado: t.hasStarredMessages(), enBandeja: t.isInInbox(), mensajes: ms.map((m) => mensajeJson(m, propias)) });
+  });
+  return { hilos, mas, siguiente: desde + lista.length };
+}
+// req: {dias (1 a 365), max (1 a 50), desde (para «Ver más»), buscar (palabras, opcional)}
+function mails(req) {
+  const dias = Math.min(365, Math.max(1, Math.round(Number(req.dias) || CONFIG.mails.dias)));
+  const max = Math.min(50, Math.max(1, Math.round(Number(req.max) || 30)));
+  const desde = Math.max(0, Math.round(Number(req.desde) || 0));
+  const r = buscarHilos(dias, req.buscar, desde, max);
+  return { cuenta: cuentasPropias()[0], clientes: CONFIG.mails.clientes, dias, desde, hilos: r.hilos, mas: r.mas, siguiente: r.siguiente };
+}
+// Un mail de facturación, por su id (si no es de facturación, no se entrega)
+function mailDeFacturacion(id) {
+  let m = null;
+  try { m = GmailApp.getMessageById(String(id || "")); } catch (e) { m = null; }
+  if (!m) throw new Error("No encontré ese mail en Gmail (¿lo borraron?).");
+  const t = m.getThread();
+  if (!esDeFacturacion(t, t.getMessages())) throw new Error("Ese mail no es de facturación: abrilo desde Gmail.");
+  return m;
+}
+// req: {mensaje: id del mail, indice: número del adjunto}
+function mailAdjunto(req) {
+  const m = mailDeFacturacion(req.mensaje), a = adjuntosDe(m)[Number(req.indice)];
+  if (!a) throw new Error("No encontré ese archivo adjunto.");
+  const tam = a.getSize();
+  if (tam > MAX_ADJUNTO) throw new Error("El archivo pesa " + (tam / 1048576).toFixed(1) + " MB: abrilo desde Gmail.");
+  return { nombre: a.getName(), tipo: a.getContentType(), tam, b64: Utilities.base64Encode(a.getBytes()) };
+}
+// req: {mensaje: id de un mail de la conversación} → marca como leída la conversación entera
+function mailLeido(req) {
+  const t = mailDeFacturacion(req.mensaje).getThread();
+  if (t.isUnread()) t.markRead();
+  return { leido: true };
 }

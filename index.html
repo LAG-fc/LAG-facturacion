@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Facturación · LAG Panificados</title>
-  <meta name="description" content="Órdenes de compra de Google Drive y carga de las facturas de LAG Panificados en la planilla de Facturación.">
+  <meta name="description" content="Órdenes de compra de Google Drive, carga de las facturas de LAG Panificados en la planilla de Facturación y mails de facturación.">
   <meta name="theme-color" content="#741420">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -46,6 +46,10 @@
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
     <symbol id="i-sheet" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></symbol>
   </svg>
 
   <!-- ===== Ingreso y registro de usuarios (auth.js) ===== -->
@@ -195,7 +199,7 @@
           </div>
         </div>
 
-        <p class="auth-foot">LAG Panificados SRL · <span class="auth-ver">v10.1</span></p>
+        <p class="auth-foot">LAG Panificados SRL · <span class="auth-ver">v10.2</span></p>
       </section>
     </div>
   </div>
@@ -207,11 +211,15 @@
       <img class="brand-logo" src="logo.png" alt="LAG Panificados SRL">
       <div class="brand-text"><h1 id="viewTitle">Facturación</h1><span>LAG PANIFICADOS SRL</span></div>
     </a>
+    <nav class="main-nav" id="mainNav" aria-label="Secciones">
+      <a href="#inicio" class="nav-btn" data-nav="inicio" aria-current="page"><svg class="i"><use href="#i-receipt"/></svg><span>Facturar</span></a>
+      <a href="#correos" class="nav-btn" data-nav="correos"><svg class="i"><use href="#i-mail"/></svg><span>Mails</span><b class="nav-cnt" id="mailCnt" hidden></b></a>
+    </nav>
     <div class="top-actions">
       <button type="button" id="syncBtn" class="sync-chip" title="Volver a leer Drive"><span class="sync-dot" aria-hidden="true"></span><span id="syncText">Drive</span></button>
       <button id="installBtn" class="btn soft small" hidden title="Instalar como aplicación"><svg class="i"><use href="#i-download"/></svg><span class="hide-sm">Instalar</span></button>
       <button id="settingsBtn" class="btn ghost icon-btn" title="Ajustes" aria-label="Ajustes"><svg class="i"><use href="#i-settings"/></svg></button>
-      <span class="ver hide-sm" id="verTag">v10.1</span>
+      <span class="ver hide-sm" id="verTag">v10.2</span>
       <div class="user-menu" id="userMenu" hidden>
         <button type="button" class="user-btn" id="userBtn" aria-haspopup="true" aria-expanded="false" aria-controls="userPop" title="Tu cuenta">
           <span class="avatar" id="userAvatar">·</span><span class="user-first hide-sm" id="userFirst"></span><svg class="i chev"><use href="#i-chevron"/></svg>
@@ -280,6 +288,50 @@
     <div class="fact-main" id="factMain" aria-live="polite"></div>
   </main>
 
+  <!-- ===== Mails: los mails de facturación de Gmail (bandeja.js) ===== -->
+  <main class="view mail-view" id="vCorreos" hidden data-title="Mails">
+    <section class="card mail-top">
+      <div class="mt-row">
+        <div class="mt-txt">
+          <p class="kicker">Mails de facturación</p>
+          <h2>Bandeja</h2>
+          <p class="hint" id="mailSummary">Leyendo Gmail…</p>
+        </div>
+        <div class="mt-btns">
+          <button type="button" class="btn primary" id="mailSync"><svg class="i"><use href="#i-rotate"/></svg><span>Actualizar</span></button>
+          <a class="btn secondary" id="mailGmail" href="https://mail.google.com/" target="_blank" rel="noopener"><svg class="i"><use href="#i-external"/></svg><span>Abrir Gmail</span></a>
+        </div>
+      </div>
+      <div class="mail-tools">
+        <div class="seg small-seg" id="mailVista" role="radiogroup" aria-label="Qué mails mostrar">
+          <button type="button" role="radio" class="seg-btn" data-f="todos" aria-checked="true">Todos</button>
+          <button type="button" role="radio" class="seg-btn" data-f="sinleer" aria-checked="false">Sin leer</button>
+          <button type="button" role="radio" class="seg-btn" data-f="responder" aria-checked="false">Para responder</button>
+        </div>
+        <div class="seg small-seg" id="mailCliente" role="radiogroup" aria-label="Cliente">
+          <button type="button" role="radio" class="seg-btn" data-f="todos" aria-checked="true">Todos</button>
+          <button type="button" role="radio" class="seg-btn" data-f="cookmaster" aria-checked="false">Cook Master</button>
+          <button type="button" role="radio" class="seg-btn" data-f="grupol" aria-checked="false">Grupo L</button>
+          <button type="button" role="radio" class="seg-btn" data-f="otros" aria-checked="false">Otros</button>
+        </div>
+        <div class="mail-find">
+          <label class="mail-search"><svg class="i"><use href="#i-search"/></svg><input type="search" id="mailQ" placeholder="Buscar OC, nombre…" autocomplete="off" spellcheck="false" aria-label="Buscar en los mails"></label>
+          <select id="mailDias" aria-label="Desde cuándo">
+            <option value="30">Últimos 30 días</option>
+            <option value="60" selected>Últimos 60 días</option>
+            <option value="90">Últimos 90 días</option>
+            <option value="180">Últimos 6 meses</option>
+          </select>
+        </div>
+      </div>
+      <p class="badge warn" id="mailAviso" hidden></p>
+    </section>
+    <div class="mail-panes" id="mailPanes">
+      <section class="card mail-list" id="mailList" aria-label="Conversaciones"></section>
+      <section class="card mail-read" id="mailRead" aria-live="polite"></section>
+    </div>
+  </main>
+
   <!-- Avisos y preguntas -->
   <dialog id="msgDialog" class="dlg small-dlg">
     <p id="msgText" class="msg-text"></p>
@@ -315,7 +367,7 @@
   <dialog id="settingsDialog" class="dlg">
     <h3>Ajustes</h3>
     <fieldset class="bridge">
-      <legend>Puente a Google (Drive y planilla)</legend>
+      <legend>Puente a Google (Drive, planilla y Gmail)</legend>
       <label class="field">Dirección del puente (URL que termina en /exec)
         <input id="bridgeUrl" type="text" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
       </label>
@@ -326,12 +378,12 @@
         <button type="button" id="bridgeTest" class="btn ghost small">Probar conexión</button>
         <span id="bridgeMsg" class="bridge-msg" role="status"></span>
       </div>
-      <p class="hint">El puente lee las OC y los Excel de despachos (Compartido conmigo / Facturacion), guarda las facturas en Mi unidad / OC-año / Cliente / MES / período y agrega las filas en la planilla de Facturación. Se configura en cada dispositivo.</p>
+      <p class="hint">El puente lee las OC y los Excel de despachos (Compartido conmigo / Facturacion), guarda las facturas en Mi unidad / OC-año / Cliente / MES / período, agrega las filas en la planilla de Facturación y lee los mails de facturación de Gmail. Se configura en cada dispositivo.</p>
     </fieldset>
     <div class="row-inline">
       <button type="button" id="driveReset" class="btn ghost small">Volver a leer todo Drive</button>
     </div>
-    <p class="hint">Versión de la página: <b id="verLabel">10.1</b></p>
+    <p class="hint">Versión de la página: <b id="verLabel">10.2</b></p>
     <div class="dialog-actions">
       <button type="button" id="cancelSettings" class="btn secondary">Cancelar</button>
       <button type="button" id="saveSettings" class="btn primary">Guardar ajustes</button>
@@ -351,9 +403,11 @@
   <script src="grupol.js"></script>
   <script src="cruce.js"></script>
   <script src="flujo.js"></script>
+  <script src="correos.js"></script>
   <script src="app.js"></script>
   <script src="unidades-store.js"></script>
   <script src="drive.js"></script>
+  <script src="bandeja.js"></script>
   <script src="facturas.js"></script>
   <script src="inicio.js"></script>
 </body>

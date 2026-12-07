@@ -1,4 +1,4 @@
-// facturas.js — Pantalla «Factura» (v10.1): una OC y un período.
+// facturas.js — Pantalla «Factura» (v10.2): una OC y un período.
 //   · Tabla de facturación: cantidades del Excel de despachos que está en Drive, precios e IVA de la OC.
 //     «Copiar tabla» la copia para pegarla en Excel o tenerla a mano al hacer la factura en ARCA.
 //   · Factura de ARCA: se carga el PDF, se lee (tipo, número, fecha, neto, IVA, total) y se controla contra la tabla.
@@ -8,6 +8,7 @@
 //   · «En la planilla de Facturación»: las filas de esta OC y período que ya están en la planilla, las haya cargado quien
 //     sea (cruce.js). Si otra persona ya la facturó, se muestra eso en vez del lugar para cargar el PDF, y antes de
 //     guardar otra factura para el mismo período se pregunta.
+//   · «Mails de esta OC» (v10.2): las conversaciones de Gmail que nombran esta OC y período (bandeja.js).
 (() => {
   "use strict";
   const A = window.App, P = window.Period, O = window.OcParse, F = window.Flujo, FP = window.FactParse, U = window.UnidadesStore, $ = (id) => document.getElementById(id);
@@ -69,6 +70,7 @@
     h += "</section>";
     // factura
     h += '<section class="card inv-card" id="invCard">' + invoiceHtml(u, bill) + "</section>";
+    if (window.Bandeja) h += window.Bandeja.seccion(u);
     mainEl.innerHTML = h;
     aviso = "";
     wire(u, bill);
@@ -304,4 +306,5 @@
     render();
   });
   A.on("datos", () => { if (!busy) render(); });
+  A.on("correos", () => { if (!busy) render(); });
 })();

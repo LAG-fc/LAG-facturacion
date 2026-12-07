@@ -1,9 +1,10 @@
-// app.js — Armazón de la aplicación (v10.1): ajustes del dispositivo, navegación entre las dos pantallas
-// (Inicio: las OC leídas de Drive; Factura: la tabla de facturación y la carga de la factura de una OC y período),
-// avisos y preguntas, y un canal de eventos para que los módulos se avisen cambios.
+// app.js — Armazón de la aplicación (v10.2): ajustes del dispositivo, navegación entre las pantallas
+// (Inicio: las OC leídas de Drive; Factura: la tabla de facturación y la carga de la factura de una OC y período;
+// Mails: los mails de facturación de Gmail), avisos y preguntas, y un canal de eventos para que los módulos se avisen
+// cambios.
 (() => {
   "use strict";
-  const APP_VERSION = "10.1";
+  const APP_VERSION = "10.2";
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -62,8 +63,9 @@
   }
 
   // ---------------------------------------------------------------- navegación
-  // #inicio · #factura/<clave de la unidad> (el botón "atrás" del celular también funciona)
-  const VIEWS = { inicio: $("vInicio"), factura: $("vFactura") };
+  // #inicio · #factura/<clave de la unidad> · #correos · #correos/<id de la conversación>
+  // (el botón "atrás" del celular también funciona)
+  const VIEWS = { inicio: $("vInicio"), factura: $("vFactura"), correos: $("vCorreos") };
   let current = "", currentArg = "";
   const hashOf = (view, arg) => view + (arg ? "/" + encodeURIComponent(arg) : "");
   function parse(h) {
@@ -80,17 +82,19 @@
   }
   function show(h) {
     const { view, arg } = parse(h);
-    const changed = view !== current || arg !== currentArg;
+    const changed = view !== current || arg !== currentArg, from = current;
     current = view; currentArg = arg;
     Object.keys(VIEWS).forEach((k) => { VIEWS[k].hidden = k !== view; });
     $("viewTitle").textContent = VIEWS[view].dataset.title || "Facturación";
-    $("backBtn").hidden = view === "inicio";
+    $("backBtn").hidden = view === "inicio" || (view === "correos" && !arg);
+    const tab = view === "factura" ? "inicio" : view;
+    document.querySelectorAll("[data-nav]").forEach((a) => { if (a.dataset.nav === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     document.title = (view === "inicio" ? "Facturación" : VIEWS[view].dataset.title) + " · LAG Panificados";
-    emit("view", { view, arg, changed });
-    if (changed) window.scrollTo(0, 0);
+    emit("view", { view, arg, changed, from });
+    if (changed && !(view === "correos" && from === "correos")) window.scrollTo(0, 0);   // dentro de Mails, bandeja.js decide
   }
   window.addEventListener("hashchange", () => { if (unlocked) show(location.hash); });
-  $("backBtn").addEventListener("click", () => go("inicio"));
+  $("backBtn").addEventListener("click", () => go(current === "correos" && currentArg ? "correos" : "inicio"));
   $("brandLink").addEventListener("click", (e) => { e.preventDefault(); go("inicio"); });
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-go]");
@@ -127,9 +131,10 @@
     try {
       const res = await fetch(url + (url.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(key), { redirect: "follow" });
       const out = await res.json();
-      if (out.ok && (out.version || 0) >= 7) say("Conexión correcta ✔ (puente v" + out.version + ")", true);
-      else if (out.ok && out.version === 6) say("Conecta (puente v6), pero para cruzar con la planilla de Facturación hay que actualizarlo a la versión 7 (INSTRUCCIONES-PUENTE.txt).", false);
-      else if (out.ok) say("Conecta, pero el puente es la versión " + (out.version || "anterior") + ": actualizalo a la 7 (INSTRUCCIONES-PUENTE.txt).", false);
+      if (out.ok && (out.version || 0) >= 8) say("Conexión correcta ✔ (puente v" + out.version + ")", true);
+      else if (out.ok && out.version === 7) say("Conecta (puente v7), pero para ver los mails de facturación hay que actualizarlo a la versión 8 (INSTRUCCIONES-PUENTE.txt).", false);
+      else if (out.ok && out.version === 6) say("Conecta (puente v6), pero para cruzar con la planilla de Facturación y ver los mails hay que actualizarlo a la versión 8 (INSTRUCCIONES-PUENTE.txt).", false);
+      else if (out.ok) say("Conecta, pero el puente es la versión " + (out.version || "anterior") + ": actualizalo a la 8 (INSTRUCCIONES-PUENTE.txt).", false);
       else say(out.error === "Clave incorrecta" ? "La clave no coincide con la del puente." : "El puente respondió: " + out.error, false);
     } catch (e) { say("No se pudo conectar. Revisá internet, la dirección y que el acceso sea “Cualquier persona”.", false); }
   });

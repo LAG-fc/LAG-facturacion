@@ -1,5 +1,43 @@
-FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.1
+FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.2
 =====================================================
+
+NOVEDADES v10.2 · NUEVA PANTALLA «MAILS»: LOS MAILS DE FACTURACIÓN DENTRO DE LA PÁGINA
+- Arriba hay dos pestañas: «Facturar» (lo de siempre) y «Mails». En el celular están abajo, como en las apps.
+  El numerito de «Mails» es la cantidad de conversaciones de facturación SIN LEER.
+- LA PANTALLA «MAILS» muestra los mails de facturación de Gmail de los últimos 60 días (se puede elegir 30, 90 o 180):
+  · Son los mails con Cook Master y Grupo L, y los que en el asunto hablan de OC, FC, NC, facturas, remitos,
+    recepción, portal, pagos, retenciones, estado de cuenta… Los avisos automáticos (noreply) no aparecen.
+  · Cada conversación dice quién escribió, el asunto, un resumen y unas etiquetas:
+      «Para responder»: el último mail es de otra persona y vino dirigido a vos.
+      «OC 93031»: los números de OC que se nombran (en el asunto, el texto o los adjuntos).
+      «Factura», «Nota de crédito», «Remitos», «Recepción», «Portal», «Pago», «Estado de cuenta», «Orden de compra»
+      y «Problema» (rechazos, diferencias, errores, reclamos), según de qué se trate.
+  · Filtros: «Todos» / «Sin leer» / «Para responder», y por cliente: Cook Master / Grupo L / Otros.
+  · Buscador: escribí un número de OC, un nombre o una palabra y filtra al instante. Si no está en la lista, tocá
+    Enter (o el botón «Buscar … en Gmail») y lo busca en los mails de facturación del último año.
+  · Al tocar una conversación se ven los mails uno debajo del otro. Lo que se repite de mails anteriores queda
+    escondido en «Ver lo anterior», y se sacan los textos legales largos («Este mensaje es confidencial…»).
+    Los adjuntos se abren o se descargan tocándolos (hasta 15 MB; los más grandes, desde Gmail).
+    El botón «OC 93009 · 16 al 30/11 →» lleva directo a la pantalla «Factura» de esa OC y período.
+    Para RESPONDER o reenviar, el botón «Abrir en Gmail» abre esa misma conversación en Gmail.
+  · ⚠ Abrir una conversación en la página la MARCA COMO LEÍDA en Gmail (igual que si la abrieras en Gmail).
+    Es lo único que la página cambia en Gmail: no manda, no responde, no archiva ni borra mails.
+  · Los mails se vuelven a leer solos al entrar a una pantalla (si pasaron más de 5 minutos) o con «Actualizar».
+- PANTALLA «FACTURA»: abajo hay una sección nueva «Mails de esta OC» con las conversaciones que nombran esa OC
+  (por ejemplo, la recepción de Cook Master o los remitos que mandaste). Tocando una se abre en la pantalla «Mails».
+- ⚠ OBLIGATORIO para ver los mails: ACTUALIZAR EL PUENTE DE GOOGLE a la versión 8 (puente-google/Codigo.gs).
+  Son los pasos de siempre de INSTRUCCIONES-PUENTE.txt, «ACTUALIZAR EL PUENTE QUE YA TENÉS»: pegar el código nuevo,
+  volver a poner tu clave en la línea CLAVE, guardar, ejecutar "autorizar" (paso 7: el permiso de Gmail ya lo habías
+  dado, así que no debería preguntarte nada; al final del registro dice cuántos mails de facturación encontró) y
+  publicar una "Nueva versión" (Implementar > Gestionar implementaciones > lápiz > Nueva versión).
+  Después, Ajustes > "Probar conexión" tiene que decir "puente v8".
+  Mientras tengas el puente v7, todo lo demás anda igual y la pantalla «Mails» muestra un aviso amarillo.
+- Los mails que se ven son los de la cuenta de Google donde está el puente (arriba de la pantalla «Mails» dice cuál).
+- No hace falta tocar las reglas de Firebase.
+- Archivos NUEVOS: correos.js, bandeja.js.
+- Archivos CAMBIADOS: puente-google/Codigo.gs, puente-google/INSTRUCCIONES-PUENTE.txt, index.html, styles.css,
+  app.js, facturas.js, sw.js, CLAUDE.md, LEEME-PUBLICAR.txt.
+- Archivos BORRADOS: ninguno.
 
 NOVEDADES v10.1 · LA PÁGINA LEE LA PLANILLA DE FACTURACIÓN Y LA CRUZA CON LAS OC
 - Ahora la página lee las filas de la planilla de Facturación (las dos hojas: HERNAN BRUSSA y LAG PANIFICADOS) y las
