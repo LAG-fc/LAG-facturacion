@@ -1,0 +1,102 @@
+SKILLS DE FACTURACIÓN LAG PARA CLAUDE
+=====================================
+
+Una «skill» es un paquete de instrucciones y programas que le enseña a Claude a
+hacer una tarea siempre igual. Estas cinco usan la misma lógica que la página
+«Facturación LAG» (los mismos lectores de OC, facturas, Excels y planilla), así
+que dan los mismos resultados que la página.
+
+Ninguna escribe nada: solo LEEN Drive, la planilla de Facturación y Gmail. Si
+algo hay que corregir o contestar, Claude te lo dice y lo hacés vos (o le pedís
+que lo haga y te pregunta antes).
+
+
+LAS CINCO SKILLS
+----------------
+
+1. lag-periodo-a-facturar.zip
+   Qué período toca facturar hoy (quincena de Cook Master, semana de Grupo L),
+   qué OC y períodos faltan facturar y cuáles ya están en la planilla.
+   Preguntale, por ejemplo: «¿Qué tengo que facturar hoy?», «¿Falta facturar
+   alguna OC de noviembre?».
+
+2. lag-control-planilla.zip
+   Revisa la planilla de Facturación y encuentra errores de carga: subtotal +
+   IVA que no da el total, totales del mes con la fórmula SUM corrida, facturas
+   repetidas, fechas imposibles, notas de crédito sin su factura, facturas
+   anuladas sin la de reemplazo. También resume lo facturado por mes y lo que
+   está por cobrar (ESTADO DEBE).
+   Preguntale: «Controlá la planilla», «¿Cuánto nos debe Cook Master?».
+
+3. lag-verificar-factura.zip
+   Controla una factura o nota de crédito de ARCA (PDF): compara neto, IVA y
+   total con lo despachado (Excel de despachos o pedidos semanales) a los
+   precios de la OC, revisa fecha, CAE y la factura que anula una NC, y dice si
+   ya está en la planilla o qué fila habría que cargar.
+   Preguntale: «¿Está bien la factura A 30?» (y pasale el PDF o decile dónde
+   está en Drive).
+
+4. lag-mails-facturacion.zip
+   Resume los mails de facturación de Gmail: cuáles falta responder, cuáles
+   están sin leer, qué reclamos hay, qué se habló de cada OC (cruzado con la
+   planilla) y qué facturas o NC se mandaron por mail.
+   Preguntale: «¿Qué mails de facturación tengo que contestar?», «¿Qué pasó con
+   la OC 93031 según los mails?».
+
+5. lag-publicar-version.zip
+   Para cuando se cambia la página: sube el número de versión en todos los
+   lugares, arma el texto de NOVEDADES del LEEME-PUBLICAR.txt con los archivos
+   nuevos, cambiados y borrados, y revisa que no falte nada antes de publicar.
+   Sirve sobre todo en Claude Code (donde está el repositorio).
+
+
+CÓMO DESCARGAR LOS .ZIP
+-----------------------
+
+1. Abrí el repositorio LAG-facturacion en github.com.
+2. Entrá a la carpeta «skills».
+3. Tocá el .zip que quieras (por ejemplo lag-control-planilla.zip).
+4. Tocá el botón de descarga (la flechita hacia abajo, «Download raw file»).
+   No lo descomprimas: Claude lo pide así, como .zip.
+
+Si todavía no aparecen en la rama principal (main), elegí arriba a la
+izquierda la rama donde se subieron (la que te diga Claude).
+
+
+CÓMO INSTALARLAS EN CLAUDE (claude.ai o la aplicación)
+------------------------------------------------------
+
+Una sola vez:
+1. Abrí Claude y andá a Configuración (tu nombre, abajo a la izquierda →
+   Configuración).
+2. En «Capacidades», activá «Ejecución de código y creación de archivos»
+   (las skills corren programas chiquitos para hacer las cuentas).
+3. En «Conectores», conectá Google Drive, Gmail y Google Sheets con la cuenta
+   de facturación (si ya están conectados, no hace falta).
+
+Por cada skill:
+4. En Configuración → Capacidades, buscá la parte «Skills» y tocá
+   «Subir skill».
+5. Elegí el .zip descargado. Va a aparecer en la lista, activada.
+
+Listo: desde ahí, cuando preguntes algo de facturación, Claude usa la skill
+que corresponde sola, sin que la nombres. (Los nombres de los menús pueden
+cambiar un poco con el tiempo; si no encontrás «Skills», buscá en la ayuda de
+Claude «subir una skill».)
+
+Para actualizar una skill: borrá la vieja de la lista y subí el .zip nuevo.
+
+
+PARA QUIEN MANTIENE ESTO (Claude Code)
+--------------------------------------
+
+- Lo que se edita está en skills/fuentes/<skill>/ (SKILL.md y scripts/).
+  skills/comun/lag.js es la ayuda común y skills/comun/referencias/ las guías.
+- Los .zip se arman con:
+      python3 skills/empaquetar.py
+  Copia a cada skill los módulos de la página que usa (period.js, flujo.js,
+  cruce.js, ...). Por eso, cada vez que cambie uno de esos módulos en la
+  página, hay que volver a correr el empaquetador y subir los .zip nuevos.
+- skills/.armado/ es temporal y no se sube a GitHub.
+- La carpeta skills/ no es parte de la página: no va en sw.js ni en
+  index.html, y no hace falta cambiar la versión de la página por ella.

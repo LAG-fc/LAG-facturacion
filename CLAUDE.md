@@ -182,3 +182,11 @@ Each change ships as a version number. Bump it in all of these places together:
 Then add a "NOVEDADES vX.Y" block at the top of `LEEME-PUBLICAR.txt` (and update its title line). It should explain the change in plain Spanish and list which files are **new**, which **changed** and which were **deleted**, because the owner may upload exactly those files by hand.
 
 Home-screen icons live in `icons/`. The manifest declares `any` and `maskable` icons at 192 and 512 px. iOS uses `apple-touch-icon.png` (180 px, opaque).
+
+## Claude skills (`skills/`)
+
+Not part of the page (not in `index.html` or `sw.js`; no version bump needed). Five read-only skills for the owner's Claude: `lag-periodo-a-facturar`, `lag-control-planilla`, `lag-verificar-factura`, `lag-mails-facturacion`, `lag-publicar-version`. The owner downloads the `.zip` files and uploads them in Claude (`skills/LEEME-SKILLS.txt`).
+
+- Sources: `skills/fuentes/<skill>/` (`SKILL.md`, `scripts/*.js`). `skills/comun/lag.js` is the shared helper (reads Drive/Sheets/Gmail connector output saved as files, builds units with the page's `Flujo`/`Cruce`); `skills/comun/referencias/*.md` are guides copied into a skill when its `SKILL.md` names them.
+- Build with `python3 skills/empaquetar.py [skill]`: it copies the page's pure modules and `lag.js` into `scripts/lib/` of each skill whose scripts use `./lib/`, checks the frontmatter and syntax, and writes `skills/<skill>.zip` (temp build in `skills/.armado/`, gitignored). Re-run it and commit the zips whenever a pure module changes, so the skills keep the page's logic.
+- The scripts take connector output saved to disk (Sheets `get_spreadsheet`/`get_values` JSON, Drive downloads, Gmail `search_threads`/`get_thread` JSON) and print Markdown (`--json` for raw). Test with real data through the connectors, read-only: the skills must never write to Drive, the sheet or Gmail.
