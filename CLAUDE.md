@@ -34,7 +34,15 @@ Everything user-facing is in Rioplatense Spanish with voseo ("tocá", "revisá")
 
 ## Running and testing
 
-There are no lint, build or test commands in the repo.
+There are no lint, build or test commands in the repo. With no build step, a syntax error only shows up in the browser, so check every script after editing (the bridge is a `.gs` file, so check a `.js` copy of it):
+
+```bash
+for f in *.js; do node --check "$f" || echo "FAIL $f"; done
+```
+
+```bash
+cp puente-google/Codigo.gs /tmp/Codigo.js && node --check /tmp/Codigo.js
+```
 
 Serve the folder locally:
 
@@ -50,7 +58,7 @@ node -e 'const P=require("./period.js"); console.log(P.quincenaActual(new Date(2
 
 Test `flujo.js` in Node with real files: build a `scan` (`{meses:[{anio, mes, clientes:{cookmaster:{ocs}, grupol:{ocs, semanas}}}]}`) from OC PDFs (`PdfText.extract` → `OcParse.parseAnyOc` → `Flujo.ocRecord`) and weeklies (`GrupoL.parseWeekly`), and a `ctx = {workbook(anio, mes), weeklies(anio, mes)}`, then call `Flujo.units(scan, {}, today, ctx)`, `quantities`, `billing`, `checkInvoice`, `filaPlanilla`. Real OCs, Excels and invoices are in the owner's Google Drive (Google Drive connector, read-only).
 
-For browser end-to-end checks, use Playwright against the local server, with `https://script.google.com/**` routed to a mock bridge (`ping`, `escanear`, `files`, `carpetas`, `subir`, `planillaAgregar`). The committed `firebase-config.js` points at the real project, so serve a copy of the site instead. The simplest copy empties the config values: the app then offers "Continuar sin iniciar sesión" and keeps unit states local. To test with Firebase, serve a copy where:
+For browser end-to-end checks, use Playwright against the local server, with `https://script.google.com/**` routed to a mock bridge (`ping`, `escanear`, `files`, `carpetas`, `subir`, `planillaLeer`, `planillaAgregar`). The committed `firebase-config.js` points at the real project, so serve a copy of the site instead. The simplest copy empties the config values: the app then offers "Continuar sin iniciar sesión" and keeps unit states local. To test with Firebase, serve a copy where:
 
 - `firebase-config.js` uses a `demo-*` projectId;
 - `firebase-sdk.js` is a test build whose `initializeAuth`/`getFirestore` wrappers call `connectAuthEmulator`/`connectFirestoreEmulator`.
@@ -72,7 +80,13 @@ There are two kinds of modules.
   - Ending: `if (typeof module === "object" && module.exports) module.exports = api; else root.X = api;`
   - Global names: `Period`, `PdfCrypt`, `PdfText`, `OcParse`, `FactParse`, `Xlsx`, `Despachos`, `GrupoL`, `Cruce`, `Flujo`.
   - Dependencies between them use `require` in Node and `root.X` in the browser.
-  - `period.js`: quincenas (`quincena`, `quincenaActual`: days 15–29 → 1st quincena, last day to the 14th → 2nd), Grupo L weeks (`semanaActual`, `splitByMonth`), `range`, `id`, `text`, `folderPath`/`periodFolder`, `MESES`.
+  - Parsers (no OCR: a PDF without a text layer is rejected, `hasText: false`):
+    - `pdftext.js`: `extract(bytes)` → `{hasText, pages: [{items}]}`, text fragments with their position; decrypts empty-password PDFs through `pdfcrypt.js` (RC4 / AES-128).
+    - `ocparse.js`: `parseAnyOc(pages)` picks `parseOcSap` (Grupo L, detected by `isSap`) or `parseOc` (Cook Master); `solveIva` deduces each product's IVA rate from the OC totals.
+    - `factparse.js`: ARCA invoices and notes: `parseName` (`CUIT_tipo_pv_número.pdf`), `parseInvoice(pages)`, `KINDS` (credit notes have `sign: -1`), `planillaTipo`.
+    - `xlsx.js`: `read(bytes)` → sheets as row grids; a cell is a number, text, `{date: true, y, m, d}` or `null`.
+    - `despachos.js`: Cook Master's monthly Despachos workbook. `CLIENTS` maps each sede to its sheet; quantities come from the sheet *before* it (kind `tabla`: one row per product, one column per day) or from the sede's own daily list (kind `pan`: PAN MIGNON only). UP 59, UP 60 and Alcaidía share the "Merlo" sheet.
+  - `period.js`: quincenas (`quincena`, `quincenaActual`: from the 15th to the 29th → 1st quincena; from the 30th (or the last day, in February) to the 14th of the next month → 2nd), Grupo L weeks (`semanaActual`, `splitByMonth`), `range`, `id`, `text`, `folderPath`/`periodFolder`, `MESES`.
   - `grupol.js`: `parseWeekly` reads a weekly Excel (header "FECHA: DEL dd/mm/aaaa AL dd/mm/aaaa", file name, or delivery dates). `corregir` fixes the typo of month-crossing weeks ("DEL 30/12 AL 05/12" → 30/11). `VERSION` is stored in each parse (`v`); bump it when the parser changes, so `drive.js` re-parses the cached weeklies.
   - `cruce.js` (v10.1) crosses the Facturación sheet rows with the units. The sheet is written by hand by several people, so it is parsed loosely:
     - `leerFila`: client and OC from the description («Cook Master OC 94588 (29 al 30/11) Alcaida», «Cook Master 86592 (…)», «Grupo L (sem 16 al 21/11)»; Grupo L rows have no OC number). Importes may be numbers or text («$ -435.852,80»).
@@ -85,7 +99,7 @@ There are two kinds of modules.
     - `despachos()` (Cook Master sheet per sede, Grupo L weeklies of the month or, for month-crossing weeks, the neighbor month: `semanasDe`), `qtyByItem`, `quantities` (Excel only), `billing`, `checkInvoice` (`sinTabla` when there is no table to compare), `descripcion` (sheet text), `filaPlanilla`, `progress` (steps `excel` and `factura`; returns `completa`, `boton` (`ver` | `fila` | `cargar`) and `aviso`). The factura step is done if the sheet has a live invoice for the unit, or if it was loaded from the app with a sheet row and the sheet was not read since (2-minute margin over `estado.actualizado`). It goes back to pending if a later read shows the app's invoice cancelled by an NC (`localAnulada`) or missing from the sheet.
 - **UI controllers**, as arrow IIFEs that touch the DOM:
   - `app.js` (`window.App`): settings (localStorage `settings`: only `bridgeUrl`, `bridgeKey`; older keys are deleted on load), hash navigation (`App.go(view, arg)`, `#inicio`, `#factura/<key>`; unknown hashes such as the old `#remitos` go to inicio), `askConfirm`/`showMessage`/`toast`, an event bus (`App.on/emit`: `unlock`, `view`, `datos`, `settings`, `drive:*`), install button, SW registration, `blobToBase64`/`b64ToBytes`. Any element with `data-go` (+ `data-unit`) navigates. It starts everything on `DOMContentLoaded` + `LAGAuth.onUnlock`.
-  - `drive.js`: `window.Puente.call({action, ...})` / `Puente.subir` (pings first, refuses bridge < 6) and `window.Datos` (Drive scan of the previous, current and next month; OC records, Cook Master workbooks, Grupo L weeklies; `Datos.units()` memoized 60 s and cleared on `datos`; `carpetaDe`, `facturasEnCarpeta`, `planilla()`). `Datos.leerPlanilla({siVieja})` calls `planillaLeer` and stores `state.hoja = {at, hojas}`: during `sync`, on every `view` if the last read is older than 2 minutes, and 1.5 s after adding a row. `Datos.estadoPlanilla()` → `{at, busy, error}`; `error: "puente"` means the bridge is older than v7 (then the app works as v10.0, without crossing). Emits `drive:hoja`. Downloaded files are cached in IndexedDB `lag-drive`; the scan result in localStorage `datosDrive`.
+  - `drive.js`: `window.Puente.call({action, ...})` (180 s timeout; refuses bridges older than v5) / `Puente.subir` (pings first, refuses bridge < 6) and `window.Datos` (Drive scan of the previous, current and next month; OC records, Cook Master workbooks, Grupo L weeklies; `Datos.units()` memoized 60 s and cleared on `datos`; `carpetaDe`, `facturasEnCarpeta`, `planilla()`). `Datos.leerPlanilla({siVieja})` calls `planillaLeer` and stores `state.hoja = {at, hojas}`: during `sync`, on every `view` if the last read is older than 2 minutes, and 1.5 s after adding a row. `Datos.estadoPlanilla()` → `{at, busy, error}`; `error: "puente"` means the bridge is older than v7 (then the app works as v10.0, without crossing). Emits `drive:hoja`. Downloaded files are cached in IndexedDB `lag-drive`; the scan result in localStorage `datosDrive`.
   - `unidades-store.js` (`window.UnidadesStore`): per-unit state. Local copy + Firestore `usuarios/{uid}/unidades/{key}`. v10.0 writes only `cliente`, `oc`, `periodo`, `factura`, `planilla`; `FIELDS` still lists the older fields (`confirmacion`, `remitos`, `pdf`, `envio`, `mail`, `wpp`, `sinRemitos`…) so old data keeps syncing.
   - `facturas.js` (the Factura view, `#factMain`): `saveInvoice` → `Puente.subir({tipo: "factura"})` → `UnidadesStore.update(key, {factura, planilla: {fila: 0}})` → `addRow` (`planillaAgregar`) → `UnidadesStore.update(key, {planilla})`. If Drive fails, the parsed invoice stays for a retry; if the sheet fails, the view shows the error and a retry button.
   - `inicio.js`: the Inicio view.
