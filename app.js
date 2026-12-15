@@ -1,9 +1,9 @@
-// app.js — Armazón de la aplicación (v10.1): ajustes del dispositivo, navegación entre las dos pantallas
+// app.js — Armazón de la aplicación (v10.2): ajustes del dispositivo, navegación entre las dos pantallas
 // (Inicio: las OC leídas de Drive; Factura: la tabla de facturación y la carga de la factura de una OC y período),
 // avisos y preguntas, y un canal de eventos para que los módulos se avisen cambios.
 (() => {
   "use strict";
-  const APP_VERSION = "10.1";
+  const APP_VERSION = "10.2";
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 

@@ -34,12 +34,15 @@
     return out;
   }
   let bridgeVersion = 0;
-  // Guarda un PDF en Mi unidad / OC-<año> / <Cliente> / <MES> / <período> (puente v6 en adelante).
+  // Guarda un PDF en Mi unidad / OC-<año> / <Cliente> / <MES> / <período> [/ OC-<n> en Cook Master, puente v8].
   // p: {tipo: "factura", oc, cliente, periodo (objeto Period), nombre, pdf (base64)}
   async function subir(p) {
     if (bridgeVersion < 6) await call({ action: "ping" }, 60000);
     if (bridgeVersion < 6) throw new Error("Para guardar en las carpetas nuevas (OC-año / Cliente / MES / período) hay que actualizar el puente de Google a la versión 6 (INSTRUCCIONES-PUENTE.txt). No se guardó nada.");
-    return call({ action: "subir", tipo: p.tipo, oc: p.oc, cliente: p.cliente, anio: p.periodo.year, mes: p.periodo.month, periodo: P.periodFolder(p.cliente, p.periodo), nombre: p.nombre, pdf: p.pdf }, 240000);
+    const sub = P.ocFolder(p.cliente, p.oc);
+    // Cook Master: Mi unidad / OC-año / Cook Master / MES / período / OC-<n> (puente v8). Un puente viejo guardaría todo junto: no se guarda nada.
+    if (sub && bridgeVersion < 8) throw new Error("Para guardar cada factura en la carpeta de su OC (…/período/OC-número) hay que actualizar el puente de Google a la versión 8 (INSTRUCCIONES-PUENTE.txt). No se guardó nada.");
+    return call({ action: "subir", tipo: p.tipo, oc: p.oc, cliente: p.cliente, anio: p.periodo.year, mes: p.periodo.month, periodo: P.periodFolder(p.cliente, p.periodo), subcarpeta: sub, nombre: p.nombre, pdf: p.pdf }, 240000);
   }
   const b64ToBuf = (b64) => A.b64ToBytes(b64).buffer;
   window.Puente = { call, subir, ready: () => A.bridgeReady(), version: () => bridgeVersion };

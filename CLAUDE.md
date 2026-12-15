@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This is a static PWA called "Facturación LAG" (formerly "Escáner de remitos"), built for LAG Panificados SRL, a small bakery in Argentina. Since v10.0 it does only two things, at the owner's request ("solo debe quedar la funcionalidad de leer el drive, y cargar las facturas al excel de Facturación"):
 
 1. **Read Google Drive** (through the Apps Script bridge): the OCs (PDF) and the despachos Excels in `Compartido conmigo/Facturacion/<Mes>/<Cliente>`, for the previous, current and next month.
-2. **Load invoices:** for each OC + billing period, show the billing table (quantities from the despachos Excel, prices/IVA from the OC). The user uploads the ARCA invoice PDF; the app parses it, checks it against the table, saves it to `Mi unidad/OC-<año>/<Cliente>/<MES>/<período>` (`Period.folderPath`/`periodFolder`: "1ª quincena (1 al 15)", "Semana 16 al 21"; all OCs of the period share the folder, file names carry the OC number) and appends a row to the "Facturación" Google Sheet (Grupo L → 1st sheet, Cook Master → 2nd sheet).
+2. **Load invoices:** for each OC + billing period, show the billing table (quantities from the despachos Excel, prices/IVA from the OC). The user uploads the ARCA invoice PDF; the app parses it, checks it against the table, saves it to `Mi unidad/OC-<año>/<Cliente>/<MES>/<período>` (`Period.folderPath`/`periodFolder`: "1ª quincena (1 al 15)", "Semana 16 al 21"); since v10.2 Cook Master adds a per-OC subfolder `/OC-<número>` (`Period.ocFolder`, bridge v8 `subcarpeta`; the owner puts remitos there by hand), Grupo L has none and appends a row to the "Facturación" Google Sheet (Grupo L → 1st sheet, Cook Master → 2nd sheet).
 
 Since v10.1 the app also **reads the Facturación sheet** (bridge v7 `planillaLeer`) and crosses its rows with the OCs (`cruce.js`), because other people load invoices there by hand: a period counts as billed if the sheet has a live invoice for it, whoever loaded it.
 
@@ -107,7 +107,7 @@ Server-side: the user accounts and each user's `unidades`. Shared truth lives in
 
 Leftovers of v8.3–v9.2 that v10.0 no longer reads or deletes: Firestore `usuarios/{uid}/lotes` (remito photos; the 15-day auto-delete was in `lotes-store.js`) and the IndexedDB `lag-remitos` on devices. `firestore.rules` still allows them; the owner can delete the `lotes` collections in the console.
 
-### Google "puente" (bridge) — `puente-google/Codigo.gs` (v7)
+### Google "puente" (bridge) — `puente-google/Codigo.gs` (v8; v8 = `subir` accepts `subcarpeta` "OC-<n>", Cook Master only; the app refuses to save Cook Master invoices with a bridge < 8)
 
 A Google Apps Script web app, kept in this repo (`puente-google/`, not cached by the SW). The owner pastes it into script.google.com, sets `const CLAVE`, runs `autorizar()` once and deploys a "Nueva versión" (INSTRUCCIONES-PUENTE.txt). v10.1 needs v7 (`planillaLeer`) to cross with the sheet; with v6 everything else works.
 

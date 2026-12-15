@@ -3,7 +3,7 @@
 //     «Copiar tabla» la copia para pegarla en Excel o tenerla a mano al hacer la factura en ARCA.
 //   · Factura de ARCA: se carga el PDF, se lee (tipo, número, fecha, neto, IVA, total) y se controla contra la tabla.
 //     Al guardarla:
-//       1) el PDF se guarda en Mi unidad / OC-<año> / <Cliente> / <MES> / <período> (con el número de OC en el nombre);
+//       1) el PDF se guarda en Mi unidad / OC-<año> / <Cliente> / <MES> / <período> [/ OC-<n> en Cook Master] (con el número de OC en el nombre);
 //       2) se agrega una fila nueva en la planilla de Facturación (Grupo L: 1.ª hoja; Cook Master: 2.ª hoja).
 //   · «En la planilla de Facturación»: las filas de esta OC y período que ya están en la planilla, las haya cargado quien
 //     sea (cruce.js). Si otra persona ya la facturó, se muestra eso en vez del lugar para cargar el PDF, y antes de
@@ -137,7 +137,7 @@
         (chk.sinTabla ? '<p class="badge info">No hay tabla de facturación para comparar el total (falta el Excel de despachos de este período).</p>' : "") +
         (chk.ok ? (chk.sinTabla ? "" : '<p class="badge good">✔ El total coincide con la tabla de facturación.</p>') : chk.notes.map((n) => '<p class="badge warn">⚠ ' + esc(n) + "</p>").join("")) +
         '<label class="field">Descripción para la planilla<input type="text" class="desc-input" id="invDesc" maxlength="160" value="' + esc(pending.desc) + '"></label>' +
-        '<p class="hint" style="margin-top:10px">Al guardar: el PDF va a <b>Mi unidad / ' + esc(P.folderPath(u.cliente, u.periodo)) + "</b> y se agrega una fila nueva en la planilla de Facturación (" + hojaTxt(u.cliente) + ").</p>" +
+        '<p class="hint" style="margin-top:10px">Al guardar: el PDF va a <b>Mi unidad / ' + esc(P.folderPath(u.cliente, u.periodo, u.oc.numero)) + "</b> y se agrega una fila nueva en la planilla de Facturación (" + hojaTxt(u.cliente) + ").</p>" +
         (yaFacturada ? '<p class="badge warn">⚠ Según la planilla, esta OC y período ya tiene la factura N.º ' + esc(nros(H.activas)) + " (" + money(H.total) + "). Guardá esta solo si es una nota de crédito o un reemplazo.</p>" : "") +
         '<ol class="steps-run" id="invSteps" hidden></ol><p class="err" id="invErr" role="alert"></p>' +
         '<div class="row-btns"><button type="button" class="btn primary big" id="invSave">' + ICON("check") + "Guardar factura</button>" +
@@ -265,7 +265,7 @@
     const fact = { nro: inv.pv + "-" + inv.numero, numero: inv.numero, pv: inv.pv, code: inv.code || "", tipo: FP.planillaTipo(inv.code, inv.asociado) || inv.letter || "", kind: inv.kind || "", fecha: inv.date, date: inv.date,
       neto: inv.neto != null ? inv.neto : null, iva: inv.iva || 0, ivas: inv.ivas || [], total: inv.total, sign: inv.sign, asociado: inv.asociado || "", receptor: inv.receptor || "", emisor: inv.emisor || "", descripcion: desc, at: Date.now() };
     try {
-      const s = step("Guardando la factura en Drive (Mi unidad / " + P.folderPath(u.cliente, u.periodo) + ")…");
+      const s = step("Guardando la factura en Drive (Mi unidad / " + P.folderPath(u.cliente, u.periodo, u.oc.numero) + ")…");
       const up = await window.Puente.subir({ tipo: "factura", oc: u.oc.numero, cliente: u.cliente, periodo: u.periodo, nombre: invoiceFileName(u, inv, pending.file), pdf: await A.blobToBase64(pending.file) });
       Object.assign(fact, { id: up.id, nombre: up.nombre, url: up.url, ruta: up.ruta });
       s.ok("Factura en Drive: " + up.ruta + "/" + up.nombre + (up.existente ? " (ya estaba)" : ""));

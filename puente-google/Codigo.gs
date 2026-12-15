@@ -1,5 +1,5 @@
 // =====================================================================================================================
-// PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 7 (para la página v10.1)
+// PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 8 (para la página v10.2)
 // =====================================================================================================================
 // Se pega en un proyecto de Google Apps Script (script.google.com) y se implementa como "Aplicación web"
 // (Ejecutar como: Yo · Quién tiene acceso: Cualquier persona). Paso a paso: INSTRUCCIONES-PUENTE.txt.
@@ -10,6 +10,7 @@
 //   carpetas       Qué remitos y facturas de cada OC ya están guardados en Mi unidad.
 //   subir          Guarda un PDF (remitos o factura) en Mi unidad / OC-<año> / <Cliente> / <MES> / <período>
 //                  (por ejemplo OC-2026 / Cook Master / NOVIEMBRE / 1ª quincena (1 al 15)).
+//                  v8: con "subcarpeta" (Cook Master) lo guarda dentro del período: .../1ª quincena (1 al 15) / OC-94588
 //   planillaLeer     Devuelve las filas de facturas de todas las hojas de la planilla (solo lectura), para que la página
 //                    sepa qué facturas ya cargaron otras personas (v7).
 //   planillaAgregar  Agrega UNA fila nueva a la planilla de Facturación (nunca borra ni cambia filas existentes).
@@ -33,7 +34,7 @@ const CONFIG = {
   destinatarios: ["cuentasapagar@cook-master.com.ar"],     // únicos correos a los que el puente puede mandar mails
   remitente: "LAG Panificados SRL"
 };
-const VERSION = 7;
+const VERSION = 8;
 const MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
 
 // ---------------------------------------------------------------------------------------------------- entrada
@@ -178,9 +179,9 @@ function carpetaOc(anio, cliente, oc, crear) {
   return f ? { folder: f, ruta: "OC-" + anio + "/" + nombreCli + "/OC-" + oc } : null;
 }
 // Carpeta del período de facturación (v6): Mi unidad / OC-<año> / <Cliente> / <MES> / <período>
-function carpetaPeriodo(anio, cliente, mes, periodo, crear) {
+function carpetaPeriodo(anio, cliente, mes, periodo, crear, subcarpeta) {
   const root = DriveApp.getRootFolder(), nombreCli = CONFIG.clientes[cliente] || cliente, nombreMes = MESES[mes - 1];
-  const pasos = ["OC-" + anio, nombreCli, nombreMes].concat(periodo ? [periodo] : []);
+  const pasos = ["OC-" + anio, nombreCli, nombreMes].concat(periodo ? [periodo] : []).concat(periodo && subcarpeta ? [subcarpeta] : []);
   let f = root;
   for (const n of pasos) { f = crear ? crearCarpeta(f, n) : hijaCarpeta(f, n); if (!f) return null; }
   return { folder: f, ruta: pasos.join("/") };
@@ -201,7 +202,8 @@ function carpetas(req) {
       const km = it.anio + "|" + it.cliente + "|" + it.mes;
       if (!(km in porMes)) { const m = carpetaPeriodo(Number(it.anio), it.cliente, Number(it.mes), "", false), lista = []; if (m) listarRecursivo(m.folder, m.ruta, 2, lista); porMes[km] = m ? { ruta: m.ruta, lista } : null; }
       const m = porMes[km];
-      if (m) { r.carpeta = true; r.ruta = m.ruta; m.lista.filter((a) => new RegExp("(^|[^0-9])" + oc + "([^0-9]|$)").test(a.name)).forEach((a) => r.archivos.push(a)); }
+      // Cook Master (v8): lo que está en .../<período>/OC-<n> es de esa OC aunque el nombre no lleve el número (remitos); lo suelto en el período, por el número en el nombre
+      if (m) { r.carpeta = true; r.ruta = m.ruta; m.lista.filter((a) => (a.ruta.slice(-("/OC-" + oc).length) === "/OC-" + oc) || (!/\/OC-\d+$/.test(a.ruta) && new RegExp("(^|[^0-9])" + oc + "([^0-9]|$)").test(a.name))).forEach((a) => r.archivos.push(a)); }
     }
     const nueva = carpetaOc(Number(it.anio), it.cliente, oc, false);
     if (nueva) { r.carpeta = true; r.ruta = nueva.ruta; listarRecursivo(nueva.folder, nueva.ruta, 2, r.archivos); }
@@ -224,7 +226,10 @@ function subir(req) {
   if (!(mes >= 1 && mes <= 12) || !periodo) throw new Error("Falta el mes o el período de facturación (¿la página es de otra versión? Volvé a cargarla).");
   const base = String(req.nombre || "").replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "_").trim();
   if (!base) throw new Error("Nombre de archivo inválido.");
-  const dest = carpetaPeriodo(Number(req.anio), req.cliente, mes, periodo, true), carpeta = dest.folder;
+  // v8: Cook Master guarda en .../<período>/OC-<número>; solo se acepta ese nombre exacto (nunca otra ruta)
+  const sub = String(req.subcarpeta || "").trim();
+  if (sub && sub !== "OC-" + oc) throw new Error("Subcarpeta inválida.");
+  const dest = carpetaPeriodo(Number(req.anio), req.cliente, mes, periodo, true, sub), carpeta = dest.folder;
   // Si ya existe un archivo con ese nombre: una factura se reutiliza; unos remitos se guardan con (2), (3)… (no se borra nada)
   let nombre = base + ".pdf";
   if (carpeta.getFilesByName(nombre).hasNext()) {

@@ -80,12 +80,14 @@
     if (p.from === 16 && p.to === lastDay(p.year, p.month)) return "2ª quincena (" + t + ")";
     return "Período " + t;
   }
-  // Carpeta en Drive (Mi unidad): OC-<año> / <Cliente> / <MES> / <período de facturación>
-  const folderPath = (cliente, p) => "OC-" + p.year + "/" + (CLIENT_FOLDER[cliente] || "Cliente") + "/" + MESES[p.month - 1] + "/" + periodFolder(cliente, p);
+  // Subcarpeta de la OC dentro del período (v10.2, solo Cook Master: varias OC por período): "OC-94588". Grupo L: sin subcarpeta.
+  const ocFolder = (cliente, oc) => (cliente === "cookmaster" && cleanOc(oc) ? "OC-" + cleanOc(oc) : "");
+  // Carpeta en Drive (Mi unidad): OC-<año> / <Cliente> / <MES> / <período de facturación> [/ OC-<número> en Cook Master]
+  const folderPath = (cliente, p, oc) => "OC-" + p.year + "/" + (CLIENT_FOLDER[cliente] || "Cliente") + "/" + MESES[p.month - 1] + "/" + periodFolder(cliente, p) + (ocFolder(cliente, oc) ? "/" + ocFolder(cliente, oc) : "");
   // "15/11 al 21/11"
   const dateRange = (p) => two(p.from) + "/" + two(p.month) + " al " + two(p.to) + "/" + two(p.toMonth || p.month);
 
-  const api = { quincena, quincenaActual, semanaActual, overlaps, splitByMonth, periodFolder, range, startOf, endOf, crosses, id, same, lastDay, cleanOc, text, MESES, CLIENT_FOLDER, folderPath, dateRange };
+  const api = { quincena, quincenaActual, semanaActual, overlaps, splitByMonth, periodFolder, ocFolder, range, startOf, endOf, crosses, id, same, lastDay, cleanOc, text, MESES, CLIENT_FOLDER, folderPath, dateRange };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.Period = api;
 })(typeof self !== "undefined" ? self : this);
