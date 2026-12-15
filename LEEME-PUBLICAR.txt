@@ -1,5 +1,23 @@
-FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.1
+FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.2
 =====================================================
+
+NOVEDADES v10.2 · COOK MASTER: CADA OC TIENE SU PROPIA CARPETA DENTRO DEL PERÍODO
+- Las facturas de Cook Master ahora se guardan en:
+    Mi unidad / OC-<año> / Cook Master / <MES> / <período> / OC-<número>
+  por ejemplo: OC-2026 / Cook Master / DICIEMBRE / 1ª quincena (1 al 15) / OC-94588.
+  Cada carpeta OC-<número> tiene solo las facturas de esa OC (y los remitos que vos cargues a mano ahí).
+- Grupo L no cambia: sigue en OC-<año> / Grupo L / <MES> / Semana … (una sola OC por mes).
+- La carpeta OC-<número> se crea sola al guardar la primera factura. Lo que ya estaba guardado no se mueve ni se borra:
+  la página sigue encontrando las facturas viejas sueltas en la carpeta del período.
+- Los remitos que pongas dentro de OC-<número> cuentan como de esa OC aunque el nombre del archivo no lleve el número.
+- ⚠ OBLIGATORIO: ACTUALIZAR EL PUENTE DE GOOGLE a la versión 8 (puente-google/Codigo.gs). Pasos de siempre de
+  INSTRUCCIONES-PUENTE.txt, «ACTUALIZAR EL PUENTE QUE YA TENÉS»: pegar el código nuevo, volver a poner tu clave en la
+  línea CLAVE, guardar y publicar una "Nueva versión". El paso 7 (permisos) no hace falta. Después, Ajustes >
+  "Probar conexión" tiene que decir "puente v8". Con un puente más viejo, la página NO guarda las facturas de
+  Cook Master (avisa que hay que actualizar) para no dejarlas en la carpeta equivocada.
+- No hace falta tocar las reglas de Firebase.
+- Archivos CAMBIADOS: puente-google/Codigo.gs, puente-google/INSTRUCCIONES-PUENTE.txt, period.js, drive.js,
+  facturas.js, app.js, index.html, sw.js, CLAUDE.md, LEEME-PUBLICAR.txt. Archivos nuevos o borrados: ninguno.
 
 NOVEDADES v10.1 · LA PÁGINA LEE LA PLANILLA DE FACTURACIÓN Y LA CRUZA CON LAS OC
 - Ahora la página lee las filas de la planilla de Facturación (las dos hojas: HERNAN BRUSSA y LAG PANIFICADOS) y las
