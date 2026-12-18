@@ -1,5 +1,27 @@
-FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.2
+FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.3
 =====================================================
+
+NOVEDADES v10.3 · BORRADOR DE MAIL AUTOMÁTICO CON LA FACTURA Y LOS REMITOS (COOK MASTER)
+- Cuando en la carpeta de una OC de Cook Master (OC-<año> / Cook Master / <MES> / <período> / OC-<número>) están la
+  factura y los remitos (PDF o fotos), la página deja SOLA en tu Gmail un borrador para cuentasapagar@cook-master.com.ar
+  con todo adjunto. NUNCA lo manda: lo revisás y lo enviás vos desde Gmail > Borradores.
+- No hace falta que la OC tenga el Excel de despachos ni la fila en la planilla: el mail solo mira lo que hay en la carpeta.
+  Si la factura la subió otra persona a mano, se toma de la carpeta igual.
+- Pantalla Factura: tarjeta nueva «Mail a Cook Master» con lo que ya está y lo que falta (con enlaces), «Agregar remitos»
+  (desde el celular abre la cámara o la galería; las fotos se achican solas), «Buscar remitos en Drive», «Abrir borradores
+  de Gmail» y «Ya lo mandé» (anota en la planilla REMITOS ENV = si y FC = mail, si la factura está en la planilla).
+- Inicio: cada período de Cook Master muestra el estado del mail, hay un aviso «N borradores listos en Gmail» con botón
+  «Abrir Gmail», y un filtro nuevo «Mails».
+- Si después del borrador cambian los archivos, la página lo avisa y podés crear un borrador nuevo (el anterior queda en
+  Gmail: borralo vos). No repite borradores: si ya hay uno igual, no crea otro.
+- Ajustes: casilla «Preparar los mails solos» (viene tildada; destildala para usar solo el botón).
+- Celular: botones más grandes y el botón principal queda fijo abajo.
+- ⚠ OBLIGATORIO: ACTUALIZAR EL PUENTE DE GOOGLE a la versión 9 (puente-google/Codigo.gs), con los pasos de siempre de
+  INSTRUCCIONES-PUENTE.txt, «ACTUALIZAR EL PUENTE QUE YA TENÉS» (pegar, poner tu CLAVE, publicar «Nueva versión»).
+  Después, Ajustes > "Probar conexión" tiene que decir "puente v9". Sin eso la página sigue funcionando pero no prepara mails.
+- No hace falta tocar las reglas de Firebase.
+- Archivo NUEVO: mails.js. Archivos CAMBIADOS: puente-google/Codigo.gs, puente-google/INSTRUCCIONES-PUENTE.txt, period.js, drive.js, facturas.js, inicio.js, app.js,
+  index.html, styles.css, sw.js, CLAUDE.md, LEEME-PUBLICAR.txt. Borrados: ninguno.
 
 NOVEDADES v10.2 · COOK MASTER: CADA OC TIENE SU PROPIA CARPETA DENTRO DEL PERÍODO
 - Las facturas de Cook Master ahora se guardan en:

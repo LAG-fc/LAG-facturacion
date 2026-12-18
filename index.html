@@ -195,7 +195,7 @@
           </div>
         </div>
 
-        <p class="auth-foot">LAG Panificados SRL · <span class="auth-ver">v10.2</span></p>
+        <p class="auth-foot">LAG Panificados SRL · <span class="auth-ver">v10.3</span></p>
       </section>
     </div>
   </div>
@@ -211,7 +211,7 @@
       <button type="button" id="syncBtn" class="sync-chip" title="Volver a leer Drive"><span class="sync-dot" aria-hidden="true"></span><span id="syncText">Drive</span></button>
       <button id="installBtn" class="btn soft small" hidden title="Instalar como aplicación"><svg class="i"><use href="#i-download"/></svg><span class="hide-sm">Instalar</span></button>
       <button id="settingsBtn" class="btn ghost icon-btn" title="Ajustes" aria-label="Ajustes"><svg class="i"><use href="#i-settings"/></svg></button>
-      <span class="ver hide-sm" id="verTag">v10.2</span>
+      <span class="ver hide-sm" id="verTag">v10.3</span>
       <div class="user-menu" id="userMenu" hidden>
         <button type="button" class="user-btn" id="userBtn" aria-haspopup="true" aria-expanded="false" aria-controls="userPop" title="Tu cuenta">
           <span class="avatar" id="userAvatar">·</span><span class="user-first hide-sm" id="userFirst"></span><svg class="i chev"><use href="#i-chevron"/></svg>
@@ -238,6 +238,7 @@
           <div class="per-now" id="homeNow"></div>
           <p class="hint" id="homeSummary">Leyendo Drive…</p>
           <p class="badge warn" id="homeAviso" hidden></p>
+          <div class="mail-strip" id="homeMail" hidden></div>
         </div>
         <div class="ring" id="homeRing" style="--p:0" aria-hidden="true"><b id="homePct">0/0</b><small>facturas</small></div>
       </div>
@@ -256,6 +257,7 @@
           <div class="seg small-seg" id="homeVista" role="radiogroup" aria-label="Qué mostrar">
             <button type="button" role="radio" class="seg-btn" data-f="ahora" aria-checked="true">Este período</button>
             <button type="button" role="radio" class="seg-btn" data-f="pendientes" aria-checked="false">Pendientes</button>
+            <button type="button" role="radio" class="seg-btn" data-f="mail" aria-checked="false">Mails</button>
             <button type="button" role="radio" class="seg-btn" data-f="todas" aria-checked="false">Todas</button>
           </div>
           <div class="seg small-seg" id="homeCliente" role="radiogroup" aria-label="Cliente">
@@ -328,10 +330,11 @@
       </div>
       <p class="hint">El puente lee las OC y los Excel de despachos (Compartido conmigo / Facturacion), guarda las facturas en Mi unidad / OC-año / Cliente / MES / período y agrega las filas en la planilla de Facturación. Se configura en cada dispositivo.</p>
     </fieldset>
+    <label class="check-row"><input type="checkbox" id="mailAuto"><span><b>Preparar los mails solos</b><small>Cuando una OC de Cook Master tiene la factura y los remitos en su carpeta, la página deja en Gmail un borrador con todo adjunto. Nunca lo manda: lo revisás y lo enviás vos. Hace falta el puente v9.</small></span></label>
     <div class="row-inline">
       <button type="button" id="driveReset" class="btn ghost small">Volver a leer todo Drive</button>
     </div>
-    <p class="hint">Versión de la página: <b id="verLabel">10.2</b></p>
+    <p class="hint">Versión de la página: <b id="verLabel">10.3</b></p>
     <div class="dialog-actions">
       <button type="button" id="cancelSettings" class="btn secondary">Cancelar</button>
       <button type="button" id="saveSettings" class="btn primary">Guardar ajustes</button>
@@ -351,6 +354,7 @@
   <script src="grupol.js"></script>
   <script src="cruce.js"></script>
   <script src="flujo.js"></script>
+  <script src="mails.js"></script>
   <script src="app.js"></script>
   <script src="unidades-store.js"></script>
   <script src="drive.js"></script>

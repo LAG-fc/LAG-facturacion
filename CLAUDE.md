@@ -61,7 +61,7 @@ Then run the Firebase emulators (auth on 9099, firestore on 8080) with `firestor
 
 ### Script loading and globals
 
-`index.html` loads every script with plain `<script>` tags, in dependency order (firebase-sdk, firebase-config, auth, period, pdfcrypt, pdftext, ocparse, factparse, xlsx, despachos, grupol, cruce, flujo, app, unidades-store, drive, facturas, inicio). Modules talk only through `window` globals, so a new file must:
+`index.html` loads every script with plain `<script>` tags, in dependency order (firebase-sdk, firebase-config, auth, period, pdfcrypt, pdftext, ocparse, factparse, xlsx, despachos, grupol, cruce, flujo, mails, app, unidades-store, drive, facturas, inicio). Modules talk only through `window` globals, so a new file must:
 
 - get a `<script>` tag in the right position in `index.html`;
 - be added to `FILES` in `sw.js`.
@@ -70,7 +70,8 @@ There are two kinds of modules.
 
 - **Pure, DOM-free modules**, wrapped as `(function (root) { ... })(typeof self !== "undefined" ? self : this)`:
   - Ending: `if (typeof module === "object" && module.exports) module.exports = api; else root.X = api;`
-  - Global names: `Period`, `PdfCrypt`, `PdfText`, `OcParse`, `FactParse`, `Xlsx`, `Despachos`, `GrupoL`, `Cruce`, `Flujo`.
+  - Global names: `Period`, `PdfCrypt`, `PdfText`, `OcParse`, `FactParse`, `Xlsx`, `Despachos`, `GrupoL`, `Cruce`, `Flujo`, `Mails`.
+  - `mails.js` (v10.3): `Mails.plan(unit, carpeta)` decides the Gmail draft for a Cook Master unit only from what is in the OC folder in Drive (invoice PDF + remitos PDF/photos under `…/<período>/OC-<n>`); never needs the despachos Excel nor the sheet row. States `falta-factura | falta-remitos | lista | borrador | cambio`; `mail.huella` (attachment ids) is stored in the unit's `mail` field. `drive.js` sets `u.mail`, `autoBorradores()` (setting `mailAuto`, default on; drafts only, never sends), `prepararBorrador`, `marcarEnviado` (`planillaMarcar`), `subirRemito`. Needs bridge v9 (`enviarMail` dedupes drafts by subject, 12 attachments; `subir` accepts JPG/PNG for `tipo: "remitos"`).
   - Dependencies between them use `require` in Node and `root.X` in the browser.
   - `period.js`: quincenas (`quincena`, `quincenaActual`: days 15–29 → 1st quincena, last day to the 14th → 2nd), Grupo L weeks (`semanaActual`, `splitByMonth`), `range`, `id`, `text`, `folderPath`/`periodFolder`, `MESES`.
   - `grupol.js`: `parseWeekly` reads a weekly Excel (header "FECHA: DEL dd/mm/aaaa AL dd/mm/aaaa", file name, or delivery dates). `corregir` fixes the typo of month-crossing weeks ("DEL 30/12 AL 05/12" → 30/11). `VERSION` is stored in each parse (`v`); bump it when the parser changes, so `drive.js` re-parses the cached weeklies.

@@ -87,7 +87,12 @@
   // "15/11 al 21/11"
   const dateRange = (p) => two(p.from) + "/" + two(p.month) + " al " + two(p.to) + "/" + two(p.toMonth || p.month);
 
-  const api = { quincena, quincenaActual, semanaActual, overlaps, splitByMonth, periodFolder, ocFolder, range, startOf, endOf, crosses, id, same, lastDay, cleanOc, text, MESES, CLIENT_FOLDER, folderPath, dateRange };
+  // ---- Mail a Cook Master (v10.3): borrador con la factura y los remitos de la OC ----
+  const greeting = (d) => { const h = (d || new Date()).getHours(); return h < 12 ? "Buenos días" : h < 20 ? "Buenas tardes" : "Buenas noches"; };
+  const invoiceSubject = (oc, p, nro) => "Factura " + nro + " y remitos OC " + cleanOc(oc) + " – período " + text(p);
+  const invoiceBody = (oc, p, nro, d) => greeting(d) + ",\nadjunto la factura " + nro + " y los remitos correspondientes a la OC " + cleanOc(oc) + " (periodo " + dateRange(p) + ").\nSaludos.";
+
+  const api = { quincena, quincenaActual, semanaActual, overlaps, splitByMonth, periodFolder, ocFolder, range, startOf, endOf, crosses, id, same, lastDay, cleanOc, text, MESES, CLIENT_FOLDER, folderPath, dateRange, greeting, invoiceSubject, invoiceBody };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.Period = api;
 })(typeof self !== "undefined" ? self : this);

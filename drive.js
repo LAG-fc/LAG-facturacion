@@ -10,7 +10,7 @@
 //     2 minutos, y después de agregar una fila.
 (() => {
   "use strict";
-  const A = window.App, P = window.Period, O = window.OcParse, F = window.Flujo, G = window.GrupoL, U = window.UnidadesStore, $ = (id) => document.getElementById(id);
+  const A = window.App, P = window.Period, O = window.OcParse, F = window.Flujo, G = window.GrupoL, M = window.Mails, U = window.UnidadesStore, $ = (id) => document.getElementById(id);
   const jget = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v === null ? d : v; } catch (e) { return d; } };
   const jset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn("No se pudo guardar " + k, e); } };
 
@@ -35,14 +35,15 @@
   }
   let bridgeVersion = 0;
   // Guarda un PDF en Mi unidad / OC-<año> / <Cliente> / <MES> / <período> [/ OC-<n> en Cook Master, puente v8].
-  // p: {tipo: "factura", oc, cliente, periodo (objeto Period), nombre, pdf (base64)}
+  // p: {tipo: "factura" | "remitos" (puente v9: también fotos, con mime), oc, cliente, periodo (objeto Period), nombre, pdf (base64)}
   async function subir(p) {
     if (bridgeVersion < 6) await call({ action: "ping" }, 60000);
     if (bridgeVersion < 6) throw new Error("Para guardar en las carpetas nuevas (OC-año / Cliente / MES / período) hay que actualizar el puente de Google a la versión 6 (INSTRUCCIONES-PUENTE.txt). No se guardó nada.");
     const sub = P.ocFolder(p.cliente, p.oc);
     // Cook Master: Mi unidad / OC-año / Cook Master / MES / período / OC-<n> (puente v8). Un puente viejo guardaría todo junto: no se guarda nada.
     if (sub && bridgeVersion < 8) throw new Error("Para guardar cada factura en la carpeta de su OC (…/período/OC-número) hay que actualizar el puente de Google a la versión 8 (INSTRUCCIONES-PUENTE.txt). No se guardó nada.");
-    return call({ action: "subir", tipo: p.tipo, oc: p.oc, cliente: p.cliente, anio: p.periodo.year, mes: p.periodo.month, periodo: P.periodFolder(p.cliente, p.periodo), subcarpeta: sub, nombre: p.nombre, pdf: p.pdf }, 240000);
+    if (p.mime && p.mime !== "application/pdf" && bridgeVersion < 9) throw new Error("Para subir fotos de remitos hay que actualizar el puente de Google a la versión 9 (INSTRUCCIONES-PUENTE.txt). No se guardó nada.");
+    return call({ action: "subir", tipo: p.tipo, mime: p.mime, oc: p.oc, cliente: p.cliente, anio: p.periodo.year, mes: p.periodo.month, periodo: P.periodFolder(p.cliente, p.periodo), subcarpeta: sub, nombre: p.nombre, pdf: p.pdf }, 240000);
   }
   const b64ToBuf = (b64) => A.b64ToBytes(b64).buffer;
   window.Puente = { call, subir, ready: () => A.bridgeReady(), version: () => bridgeVersion };
@@ -252,8 +253,16 @@
         const r = await call({ action: "carpetas", items: items.slice(i, i + 30) });
         Object.assign(state.carpetas, r.resultados || {});
       }
-      persist(); A.emit("datos");
-    } catch (e) { say("Carpetas de las OC: " + (e.message || e), "bad-line"); }
+      state.carpetasAt = Date.now(); persist(); A.emit("datos");
+    } catch (e) { say("Carpetas de las OC: " + (e.message || e), "bad-line"); return; }
+    autoBorradores();
+  }
+  // Al entrar a una pantalla: si pasaron más de 3 minutos, se vuelven a mirar las carpetas de las OC de Cook Master que ya
+  // tienen factura y todavía no tienen el borrador (así aparecen los remitos que se subieron a mano a Drive)
+  function refrescarMails() {
+    if (busy || mailBusy || !A.bridgeReady() || !state.at || Date.now() - (state.carpetasAt || 0) < 180000) return;
+    const ocs = [...new Map(units().filter((u) => u.mail && ["falta-remitos", "lista", "cambio"].includes(u.mail.estado) && u.started).map((u) => [u.oc.id, u.oc])).values()];
+    if (ocs.length) syncCarpetas(ocs);
   }
 
   // ================================================================ planilla de Facturación (lo que cargaron todos)
@@ -296,24 +305,73 @@
   function units() {
     if (memo && Date.now() - memoAt < 60000) return memo;
     memo = F.units(scanForFlujo(), U.all(), new Date(), ctx); memoAt = Date.now();
+    memo.forEach((u) => { if (u.cliente === "cookmaster") u.mail = M.plan(u, carpetaDe(u.cliente, u.oc.numero)); });   // mail: solo mira lo que hay en la carpeta de Drive
     return memo;
   }
   const unitByKey = (k) => units().find((u) => u.key === k) || null;
 
+  // ================================================================ mail a Cook Master (borrador en Gmail)
+  // Cuando la carpeta de la OC tiene la factura y los remitos, se deja en Gmail un borrador con todo adjunto (Mails.plan).
+  // Nunca se manda solo: la persona lo revisa y lo envía desde Gmail. Hace falta el puente v9.
+  let mailBusy = false;
+  const intentados = new Set(), mailErr = {};                  // un intento automático por archivos (si falla, no se repite solo)
+  const mailPuenteViejo = () => bridgeVersion > 0 && bridgeVersion < 9;
+  const mailAuto = () => A.settings().mailAuto !== false;
+  const mailsPendientes = () => units().filter((u) => u.mail && M.pendiente(u.mail));
+  async function prepararBorrador(u) {
+    const m = u.mail;
+    if (!m || !M.pendiente(m)) throw new Error("Todavía no están la factura y los remitos en la carpeta de la OC.");
+    if (bridgeVersion < 9) await call({ action: "ping" }, 60000);
+    if (bridgeVersion < 9) throw new Error("Para preparar los mails hay que actualizar el puente de Google a la versión 9 (INSTRUCCIONES-PUENTE.txt).");
+    const r = await call({ action: "enviarMail", para: m.para, asunto: m.asunto, cuerpo: m.cuerpo, adjuntos: m.adjuntos, borrador: true }, 240000);
+    delete mailErr[u.key];
+    await U.update(u.key, { cliente: u.cliente, oc: u.oc.numero, periodo: u.periodo, mail: { enviado: Date.now(), borrador: true, para: r.para, huella: m.huella, asunto: m.asunto, adjuntos: m.adjuntos.length } });
+    return r;
+  }
+  async function autoBorradores() {
+    if (mailBusy || !A.bridgeReady() || !mailAuto() || mailPuenteViejo()) return;
+    const lista = units().filter((u) => u.mail && M.auto(u.mail) && !intentados.has(u.key + "|" + u.mail.huella));
+    if (!lista.length) return;
+    mailBusy = true; A.emit("datos");
+    let ok = 0;
+    try {
+      for (const u of lista) {
+        intentados.add(u.key + "|" + u.mail.huella);
+        try { await prepararBorrador(u); ok++; }
+        catch (e) { mailErr[u.key] = e.message || String(e); say("Mail de la OC " + u.oc.numero + ": " + mailErr[u.key], "bad-line"); }
+      }
+    } finally { mailBusy = false; A.emit("datos"); }
+    if (ok) A.toast(ok + (ok === 1 ? " borrador listo en Gmail ✔" : " borradores listos en Gmail ✔"));
+  }
+  // «Ya lo mandé»: se anota en la página y, si la factura está en la planilla, se completa REMITOS ENV y FC
+  async function marcarEnviado(u) {
+    const e = u.estado || {}, m = e.mail || {};
+    const fila = e.planilla && e.planilla.fila ? e.planilla : (u.hoja && u.hoja.activas && u.hoja.activas[0]) || null;
+    await U.update(u.key, { cliente: u.cliente, oc: u.oc.numero, periodo: u.periodo, mail: Object.assign({}, m, { mandado: Date.now() }) });
+    if (!fila) return { planilla: false, motivo: "la factura no está en la planilla" };
+    try { await call({ action: "planillaMarcar", cliente: u.cliente, numero: fila.numero, tipo: fila.tipo, total: fila.total, remitos: "si", fc: "mail" }, 90000); setTimeout(() => leerPlanilla(), 1500); return { planilla: true }; }
+    catch (err) { return { planilla: false, motivo: err.message || String(err) }; }
+  }
+  // Remitos subidos desde la página (PDF o fotos), a .../período/OC-<n>
+  async function subirRemito(u, nombre, mime, b64) {
+    return Puente.subir({ tipo: "remitos", mime, oc: u.oc.numero, cliente: u.cliente, periodo: u.periodo, nombre, pdf: b64 });
+  }
+
   // ================================================================ inicio
   $("syncBtn").addEventListener("click", () => { if (!A.bridgeReady()) { $("settingsBtn").click(); return; } sync(); });
-  A.on("settings", (e) => { chipIdle(); if (e && e.bridgeChanged) sync(); });
+  A.on("settings", (e) => { chipIdle(); if (e && e.bridgeChanged) sync(); else if (e && e.mailAutoChanged && mailAuto()) autoBorradores(); });
   A.on("drive:reset", () => sync({ full: true }));
   U.onChange(() => A.emit("datos"));
   chipIdle();
   const ready = loadWorkbooks().then(() => A.emit("datos"));
   A.on("unlock", () => { ready.then(() => sync()); });
   // Al entrar a una pantalla, la planilla se vuelve a leer si la lectura anterior tiene más de 2 minutos
-  A.on("view", () => { if (!busy && state.at) leerPlanilla({ siVieja: 120000 }); });
+  A.on("view", () => { if (!busy && state.at) { leerPlanilla({ siVieja: 120000 }); refrescarMails(); } });
 
   window.Datos = {
     sync, syncCarpetas, units, unitByKey, ctx, state: () => state, busy: () => busy, error: () => lastError, log: () => log,
     ocById, ocByNumber, allOcs, setAjuste, aliases, setAlias(rowKey, itemDesc) { const a = aliases(); a[rowKey] = O.keyOf(itemDesc); jset("ocAliases", a); A.emit("datos"); },
-    carpetaDe, facturasEnCarpeta, workbook, weeklies, planilla: () => state.planilla, leerPlanilla, estadoPlanilla
+    carpetaDe, facturasEnCarpeta, workbook, weeklies, planilla: () => state.planilla, leerPlanilla, estadoPlanilla,
+    mailsPendientes, prepararBorrador, autoBorradores, marcarEnviado, subirRemito, mailBusy: () => mailBusy, mailError: (k) => mailErr[k] || "", mailPuenteViejo, mailAuto
   };
 })();

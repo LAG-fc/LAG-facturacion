@@ -1,4 +1,4 @@
-PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 8 (para la página v10.2)
+PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 9 (para la página v10.3)
 ==========================================================================
 
 QUÉ ES
@@ -57,7 +57,7 @@ ACTUALIZAR EL PUENTE QUE YA TENÉS (unos 10 minutos)
     · Elegí la implementación que ya tenías > ícono del lápiz (Editar) > en "Versión" elegí "Nueva versión" >
       "Implementar" > "Listo".
     · Así la dirección (la que termina en /exec) queda igual y no hace falta cambiarla en los dispositivos.
- 9. En la página: Ajustes > "Probar conexión". Tiene que decir "Conexión correcta ✔ (puente v8)".
+ 9. En la página: Ajustes > "Probar conexión". Tiene que decir "Conexión correcta ✔ (puente v9)".
     Si dice "el puente es de una versión anterior", repetí el paso 8 (seguramente faltó elegir "Nueva versión").
 
 CREAR EL PUENTE DESDE CERO (si no tenías uno)

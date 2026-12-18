@@ -1,15 +1,15 @@
-// app.js — Armazón de la aplicación (v10.2): ajustes del dispositivo, navegación entre las dos pantallas
+// app.js — Armazón de la aplicación (v10.3): ajustes del dispositivo, navegación entre las dos pantallas
 // (Inicio: las OC leídas de Drive; Factura: la tabla de facturación y la carga de la factura de una OC y período),
 // avisos y preguntas, y un canal de eventos para que los módulos se avisen cambios.
 (() => {
   "use strict";
-  const APP_VERSION = "10.2";
+  const APP_VERSION = "10.3";
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // ---------------------------------------------------------------- ajustes (por dispositivo)
   // Solo el puente a Google. Los nombres "bridgeUrl" y "bridgeKey" no se cambian: los dispositivos ya los tienen.
-  const DEFAULTS = { bridgeUrl: "", bridgeKey: "" };
+  const DEFAULTS = { bridgeUrl: "", bridgeKey: "", mailAuto: true };            // mailAuto: preparar solos los borradores de mail (v10.3)
   const VIEJOS = ["apiKey", "sensitivity", "decimals", "catalogVersion", "lector", "zones", "lecturaPreguntar", "catalog", "hiRes", "autoCrop",
     "filterMode", "periodMode", "oc", "unidad", "mailModo", "wppNumero"];                       // ajustes de las versiones con escáner y mails
   let settings = { ...DEFAULTS };
@@ -102,6 +102,7 @@
   $("settingsBtn").addEventListener("click", () => {
     $("bridgeUrl").value = settings.bridgeUrl || "";
     $("bridgeKey").value = settings.bridgeKey || "";
+    $("mailAuto").checked = settings.mailAuto !== false;
     $("bridgeMsg").textContent = ""; $("bridgeMsg").className = "bridge-msg";
     settingsDialog.showModal();
   });
@@ -110,9 +111,11 @@
     const before = settings.bridgeUrl + "|" + settings.bridgeKey;
     settings.bridgeUrl = $("bridgeUrl").value.trim();
     settings.bridgeKey = $("bridgeKey").value.trim();
+    const antes = settings.mailAuto !== false;
+    settings.mailAuto = $("mailAuto").checked;
     saveSettings();
     settingsDialog.close();
-    emit("settings", { bridgeChanged: before !== settings.bridgeUrl + "|" + settings.bridgeKey });
+    emit("settings", { mailAutoChanged: antes !== settings.mailAuto, bridgeChanged: before !== settings.bridgeUrl + "|" + settings.bridgeKey });
   });
   $("driveReset").addEventListener("click", async () => {
     settingsDialog.close();
