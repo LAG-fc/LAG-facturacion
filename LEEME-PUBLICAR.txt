@@ -1,5 +1,17 @@
-FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.3
+FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.4
 =====================================================
+
+NOVEDADES v10.4 · EL MAIL LLEVA SOLO LOS REMITOS
+- Las facturas de Cook Master se cargan en su portal, así que el borrador de Gmail ahora lleva ÚNICAMENTE los remitos
+  (asunto «Remitos OC <número> – período …»). La factura ya no se adjunta ni hace falta para armar el borrador.
+- El borrador se prepara apenas hay remitos en la carpeta de la OC (…/<período>/OC-<número>), con o sin factura cargada,
+  y sigue sin depender del Excel de despachos. Sigue siendo SOLO borrador: lo revisás y lo mandás vos.
+- «Ya lo mandé» ahora completa en la planilla REMITOS ENV = si y FC = portal (la factura va por el portal).
+- Los borradores que ya se habían preparado con la v10.3 (con factura adjunta) quedan como «Borrador en Gmail ✔»: no se
+  vuelven a crear. Si querés rehacer alguno, borrá el borrador en Gmail y usá «Crear borrador nuevo» cuando cambien los remitos.
+- NO hace falta actualizar el puente de Google (sigue la v9) ni tocar las reglas de Firebase.
+- Archivos CAMBIADOS: mails.js, period.js, drive.js, facturas.js, inicio.js, app.js, index.html, sw.js, CLAUDE.md,
+  LEEME-PUBLICAR.txt. Archivos nuevos o borrados: ninguno.
 
 NOVEDADES v10.3 · BORRADOR DE MAIL AUTOMÁTICO CON LA FACTURA Y LOS REMITOS (COOK MASTER)
 - Cuando en la carpeta de una OC de Cook Master (OC-<año> / Cook Master / <MES> / <período> / OC-<número>) están la

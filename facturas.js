@@ -75,7 +75,7 @@
     wire(u, bill); wireMail(u);
   }
 
-  // ---------------------------------------------------------------- mail a Cook Master (v10.3)
+  // ---------------------------------------------------------------- mail a Cook Master (v10.4)
   // Solo depende de lo que hay en la carpeta de la OC en Drive: no hace falta el Excel de despachos ni la fila en la planilla.
   const GMAIL = "https://mail.google.com/mail/#drafts";
   const li = (ok, txt) => '<li class="' + (ok === true ? "ok" : ok === false ? "falta" : "") + '">' + txt + "</li>";
@@ -86,17 +86,16 @@
     const carpeta = '<b>Mi unidad / ' + esc(m.carpetaRuta) + "</b>";
     let h = '<section class="card mail-card" id="mailCard"><div class="mail-head"><h3>' + ICON("mail") + "Mail a Cook Master</h3>" +
       '<span class="chip ' + (est === "borrador" ? "ok" : est === "lista" || est === "cambio" ? "warn" : "") + '">' + esc(window.Mails.texto(m) || "Todavía no") + "</span></div>" +
-      '<p class="hint">Cuando la carpeta de la OC tiene la factura y los remitos, la página deja en Gmail un borrador para ' + esc(m.para) + " con todo adjunto. No se manda solo: lo revisás y lo enviás vos." +
+      '<p class="hint">Cuando la carpeta de la OC tiene remitos, la página deja en Gmail un borrador para ' + esc(m.para) + " con los remitos adjuntos. La factura no va por mail: se carga en el portal de Cook Master. El mail no se manda solo: lo revisás y lo enviás vos." +
       (u.excel && !u.excel.ok ? " <b>No hace falta el Excel de despachos.</b>" : "") + "</p>";
     h += '<ul class="mail-check">' +
-      li(m.factura ? true : false, m.factura ? "Factura: " + link(m.factura) : "Factura: falta. Cargala arriba o ponela en la carpeta de la OC.") +
       li(m.remitos.length ? true : false, m.remitos.length ? "Remitos (" + m.remitos.length + "): " + m.remitos.map(link).join(" · ")
         : "Remitos: faltan. Ponelos en " + carpeta + (m.carpetaUrl ? ' (<a href="' + esc(m.carpetaUrl) + '" target="_blank" rel="noopener">abrir en Drive</a>)' : "") + " o usá «Agregar remitos».") +
       li(est === "borrador" ? true : null, est === "borrador" ? (m.yaMandado ? "Mail enviado." : "Borrador creado en Gmail" + (m.enviado ? " (" + hhmm(m.enviado) + ")" : "") + ".")
-        : est === "cambio" ? "Cambiaron los archivos desde el borrador anterior: se puede crear uno nuevo (el anterior queda en Gmail; borralo vos)."
+        : est === "cambio" ? "Cambiaron los remitos desde el borrador anterior: se puede crear uno nuevo (el anterior queda en Gmail; borralo vos)."
         : est === "lista" ? (D.mailBusy() ? "Preparando el borrador…" : "Listo para preparar el borrador.") : "Borrador: todavía no.") + "</ul>";
-    if (m.pesado) h += '<p class="badge warn">Los archivos pesan más de 24 MB: Gmail no los acepta. Sacá alguno de la carpeta.</p>';
-    if (m.excede) h += '<p class="badge warn">Hay más de ' + window.Mails.MAX_ADJ + " archivos: Gmail recibe los primeros " + window.Mails.MAX_ADJ + ".</p>";
+    if (m.pesado) h += '<p class="badge warn">Los remitos pesan más de 24 MB: Gmail no los acepta. Sacá alguno de la carpeta.</p>';
+    if (m.excede) h += '<p class="badge warn">Hay más de ' + window.Mails.MAX_ADJ + " remitos: Gmail recibe los primeros " + window.Mails.MAX_ADJ + ".</p>";
     if (!ok) h += '<p class="badge warn">Configurá el puente a Google en Ajustes para preparar el mail.</p>';
     else if (viejo) h += '<p class="badge warn">Para preparar los mails hay que actualizar el puente de Google a la versión 9 (INSTRUCCIONES-PUENTE.txt).</p>';
     else if (!D.mailAuto() && est === "lista") h += '<p class="hint">La preparación automática está apagada en Ajustes: usá el botón.</p>';
@@ -148,7 +147,7 @@
       catch (e) { fail(e); prep.disabled = false; }
     });
     if (sent) sent.addEventListener("click", async () => {
-      if (!(await A.askConfirm("¿Ya mandaste el mail de la OC " + u.oc.numero + "? Se anota en la página y, si la factura está en la planilla, se completa REMITOS ENV y FC (MAIL O PORTAL).", "Sí, ya lo mandé", "Todavía no"))) return;
+      if (!(await A.askConfirm("¿Ya mandaste el mail de la OC " + u.oc.numero + "? Se anota en la página y, si la factura está en la planilla, se completa REMITOS ENV (si) y FC (portal).", "Sí, ya lo mandé", "Todavía no"))) return;
       sent.disabled = true;
       try { const r = await D.marcarEnviado(u); A.toast(r.planilla ? "Anotado en la planilla ✔" : "Anotado. En la planilla no se completó: " + r.motivo + "."); }
       catch (e) { fail(e); sent.disabled = false; }
@@ -359,7 +358,7 @@
       pending = null; replacing = false;
       await addRow(u, fact, step);
       A.toast("Factura guardada y cargada en la planilla ✔");
-      if (u.cliente === "cookmaster") Dt().syncCarpetas([u.oc]);       // para ver la factura y los remitos de la carpeta (y armar el borrador del mail)
+      if (u.cliente === "cookmaster") Dt().syncCarpetas([u.oc]);       // para ver los remitos de la carpeta (y armar el borrador del mail)
     } catch (e) {
       console.error(e);
       if (pending) {                                                   // no se pudo guardar en Drive: se puede reintentar

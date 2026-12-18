@@ -21,7 +21,7 @@
   }
   // Mail a Cook Master: remitos + factura en la carpeta de la OC → borrador en Gmail (mails.js)
   function mailChip(u) {
-    const m = u.mail; if (!m || m.estado === "sin-mail" || m.estado === "falta-factura") return "";
+    const m = u.mail; if (!m || m.estado === "sin-mail") return "";
     const cls = m.estado === "borrador" ? "hecho" : m.estado === "falta-remitos" ? "falta" : "listo";
     return '<span class="step ' + cls + '" title="Mail a Cook Master">' + ICON("mail") + esc(window.Mails.texto(m)) + "</span>";
   }
