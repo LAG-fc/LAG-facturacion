@@ -311,7 +311,7 @@
   const unitByKey = (k) => units().find((u) => u.key === k) || null;
 
   // ================================================================ mail a Cook Master (borrador en Gmail)
-  // Cuando la carpeta de la OC tiene la factura y los remitos, se deja en Gmail un borrador con todo adjunto (Mails.plan).
+  // Cuando la carpeta de la OC tiene remitos, se deja en Gmail un borrador con los remitos adjuntos (Mails.plan). La factura NO va: se carga por el portal de Cook Master.
   // Nunca se manda solo: la persona lo revisa y lo envía desde Gmail. Hace falta el puente v9.
   let mailBusy = false;
   const intentados = new Set(), mailErr = {};                  // un intento automático por archivos (si falla, no se repite solo)
@@ -325,7 +325,7 @@
     if (bridgeVersion < 9) throw new Error("Para preparar los mails hay que actualizar el puente de Google a la versión 9 (INSTRUCCIONES-PUENTE.txt).");
     const r = await call({ action: "enviarMail", para: m.para, asunto: m.asunto, cuerpo: m.cuerpo, adjuntos: m.adjuntos, borrador: true }, 240000);
     delete mailErr[u.key];
-    await U.update(u.key, { cliente: u.cliente, oc: u.oc.numero, periodo: u.periodo, mail: { enviado: Date.now(), borrador: true, para: r.para, huella: m.huella, asunto: m.asunto, adjuntos: m.adjuntos.length } });
+    await U.update(u.key, { cliente: u.cliente, oc: u.oc.numero, periodo: u.periodo, mail: { v: 2, enviado: Date.now(), borrador: true, para: r.para, huella: m.huella, asunto: m.asunto, adjuntos: m.adjuntos.length } });
     return r;
   }
   async function autoBorradores() {
@@ -343,13 +343,13 @@
     } finally { mailBusy = false; A.emit("datos"); }
     if (ok) A.toast(ok + (ok === 1 ? " borrador listo en Gmail ✔" : " borradores listos en Gmail ✔"));
   }
-  // «Ya lo mandé»: se anota en la página y, si la factura está en la planilla, se completa REMITOS ENV y FC
+  // «Ya lo mandé»: se anota en la página y, si la factura está en la planilla, se completa REMITOS ENV (si) y FC (portal)
   async function marcarEnviado(u) {
     const e = u.estado || {}, m = e.mail || {};
     const fila = e.planilla && e.planilla.fila ? e.planilla : (u.hoja && u.hoja.activas && u.hoja.activas[0]) || null;
     await U.update(u.key, { cliente: u.cliente, oc: u.oc.numero, periodo: u.periodo, mail: Object.assign({}, m, { mandado: Date.now() }) });
     if (!fila) return { planilla: false, motivo: "la factura no está en la planilla" };
-    try { await call({ action: "planillaMarcar", cliente: u.cliente, numero: fila.numero, tipo: fila.tipo, total: fila.total, remitos: "si", fc: "mail" }, 90000); setTimeout(() => leerPlanilla(), 1500); return { planilla: true }; }
+    try { await call({ action: "planillaMarcar", cliente: u.cliente, numero: fila.numero, tipo: fila.tipo, total: fila.total, remitos: "si", fc: "portal" }, 90000); setTimeout(() => leerPlanilla(), 1500); return { planilla: true }; }
     catch (err) { return { planilla: false, motivo: err.message || String(err) }; }
   }
   // Remitos subidos desde la página (PDF o fotos), a .../período/OC-<n>
