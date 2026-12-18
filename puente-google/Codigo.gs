@@ -36,7 +36,7 @@ const CONFIG = {
   destinatarios: ["cuentasapagar@cook-master.com.ar"],     // únicos correos a los que el puente puede mandar mails
   remitente: "LAG Panificados SRL"
 };
-const VERSION = 9;
+const VERSION = 10;
 const MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
 
 // ---------------------------------------------------------------------------------------------------- entrada
@@ -384,9 +384,34 @@ function planillaAgregar(req) {
     set(c.iva, Number(f.iva) || 0);
     set(c.final, Number(f.total));
     if (f.estado) set(c.estado, f.estado);
+    reservarLibres(sh, c, fila);
     SpreadsheetApp.flush();
     return { hoja: sh.getName(), fila, duplicada: false, url: ss.getUrl() + "#gid=" + sh.getSheetId() + "&range=A" + fila };
   } finally { lock.releaseLock(); }
+}
+// v10: debajo de la última factura del mes siempre quedan FILAS_LIBRES filas en blanco (antes del total del mes),
+// para que se puedan agregar facturas a mano. Si faltan, se insertan celdas solo en la tabla (A:O) y el SUM del total
+// se estira para incluirlas.
+const FILAS_LIBRES = 5;
+function reservarLibres(sh, c, fila) {
+  const last = sh.getLastRow();
+  if (fila >= last) return;
+  const vals = sh.getRange(fila + 1, 1, last - fila, c.ultima).getValues();
+  let total = 0, libres = 0;
+  for (let i = 0; i < vals.length; i++) {
+    if (MESES.indexOf(norm(vals[i][0])) >= 0) { total = fila + 1 + i; break; }
+    if (libre(vals[i], c)) libres++;
+  }
+  if (!total || libres >= FILAS_LIBRES) return;
+  const k = FILAS_LIBRES - libres;
+  sh.getRange(total, 1, k, c.ultima).insertCells(SpreadsheetApp.Dimension.ROWS);
+  sh.getRange(fila, 1, 1, c.ultima).copyTo(sh.getRange(total, 1, k, c.ultima), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  const nuevoTotal = total + k, fin = nuevoTotal - 1;
+  const fs = sh.getRange(nuevoTotal, 1, 1, c.ultima).getFormulas()[0];
+  fs.forEach((fm, i) => {
+    const m = /^=\s*SUM\(\s*(\$?[A-Z]+\$?)(\d+)\s*:\s*(\$?[A-Z]+\$?)(\d+)\s*\)$/i.exec(fm);
+    if (m && Number(m[4]) >= fila && Number(m[4]) < fin) sh.getRange(nuevoTotal, i + 1).setFormula("=SUM(" + m[1] + m[2] + ":" + m[3] + fin + ")");
+  });
 }
 function ultimaDeDatos(vals, c, hasta) {
   for (let r = hasta; r > c.header; r--) { const v = vals[r - 1]; if (v && !libre(v, c) && MESES.indexOf(norm(v[0])) < 0) return r; }

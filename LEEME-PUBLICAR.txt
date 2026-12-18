@@ -1,5 +1,17 @@
-FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.3
+FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.4
 =====================================================
+
+NOVEDADES v10.4 · SIEMPRE 5 FILAS EN BLANCO EN LA PLANILLA DE FACTURACIÓN
+- Cada vez que la página agrega una factura en la planilla "Facturación" (hoja de Grupo L o de Cook Master), se
+  asegura de que debajo de la última factura del mes queden 5 filas en blanco antes de la fila del total del mes.
+  Así podés agregar facturas a mano. Si escribís en esas filas, la próxima factura que cargue la página va debajo
+  y vuelve a dejar 5 filas libres. El total del mes (SUM) incluye también esas filas.
+- Igual que antes, solo se mueven las columnas de la tabla (A:O); la tabla del costado no se toca. Nunca se
+  borran filas.
+- ⚠ OBLIGATORIO: ACTUALIZAR EL PUENTE DE GOOGLE a la versión 10 (puente-google/Codigo.gs). Son los pasos de
+  siempre (INSTRUCCIONES-PUENTE.txt): pegar el código nuevo, volver a poner tu clave en la línea CLAVE, guardar y
+  publicar una "Nueva versión". No hace falta dar permisos de nuevo ni tocar las reglas de Firebase.
+- Archivos CAMBIADOS: puente-google/Codigo.gs, app.js, index.html, sw.js, LEEME-PUBLICAR.txt. No hay archivos nuevos.
 
 NOVEDADES v10.3 · BORRADOR DE MAIL AUTOMÁTICO CON LA FACTURA Y LOS REMITOS (COOK MASTER)
 - Cuando en la carpeta de una OC de Cook Master (OC-<año> / Cook Master / <MES> / <período> / OC-<número>) están la
