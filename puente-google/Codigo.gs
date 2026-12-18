@@ -1,5 +1,5 @@
 // =====================================================================================================================
-// PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 8 (para la página v10.2)
+// PUENTE DE GOOGLE · LAG PANIFICADOS SRL — versión 9 (para la página v10.3)
 // =====================================================================================================================
 // Se pega en un proyecto de Google Apps Script (script.google.com) y se implementa como "Aplicación web"
 // (Ejecutar como: Yo · Quién tiene acceso: Cualquier persona). Paso a paso: INSTRUCCIONES-PUENTE.txt.
@@ -11,11 +11,13 @@
 //   subir          Guarda un PDF (remitos o factura) en Mi unidad / OC-<año> / <Cliente> / <MES> / <período>
 //                  (por ejemplo OC-2026 / Cook Master / NOVIEMBRE / 1ª quincena (1 al 15)).
 //                  v8: con "subcarpeta" (Cook Master) lo guarda dentro del período: .../1ª quincena (1 al 15) / OC-94588
+//                  v9: los remitos pueden ser fotos (JPG/PNG) además de PDF (para subirlos desde el celular).
 //   planillaLeer     Devuelve las filas de facturas de todas las hojas de la planilla (solo lectura), para que la página
 //                    sepa qué facturas ya cargaron otras personas (v7).
 //   planillaAgregar  Agrega UNA fila nueva a la planilla de Facturación (nunca borra ni cambia filas existentes).
 //   planillaMarcar   En la fila de una factura, completa "REMITOS ENV" y "FC (MAIL O PORTAL)".
-//   enviarMail     Manda (o deja en borrador) un mail con PDF de Drive adjuntos, solo a los destinatarios de abajo.
+//   enviarMail     Manda (o deja en borrador) un mail con archivos de Drive adjuntos, solo a los destinatarios de abajo.
+//                  v9: hasta 12 adjuntos y no repite un borrador que ya existe (mismo asunto y destinatario).
 //
 // Nunca borra archivos ni filas. No modifica los Excel de despachos (solo los lee).
 // =====================================================================================================================
@@ -34,7 +36,7 @@ const CONFIG = {
   destinatarios: ["cuentasapagar@cook-master.com.ar"],     // únicos correos a los que el puente puede mandar mails
   remitente: "LAG Panificados SRL"
 };
-const VERSION = 8;
+const VERSION = 9;
 const MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
 
 // ---------------------------------------------------------------------------------------------------- entrada
@@ -91,7 +93,7 @@ function archivosDe(carpeta) {
   const out = [], it = carpeta.getFiles();
   while (it.hasNext()) {
     const f = it.next(); if (f.isTrashed()) continue;
-    out.push({ id: f.getId(), name: f.getName(), mime: f.getMimeType(), updated: f.getLastUpdated().getTime(), size: f.getSize() });
+    out.push({ id: f.getId(), name: f.getName(), mime: f.getMimeType(), updated: f.getLastUpdated().getTime(), size: f.getSize(), url: f.getUrl() });
   }
   return out;
 }
@@ -196,14 +198,14 @@ function carpetas(req) {
   const res = {}, root = DriveApp.getRootFolder(), porMes = {};
   for (const it of (req.items || []).slice(0, 40)) {
     const oc = String(it.oc || "").replace(/\D+/g, ""); if (!oc) continue;
-    const r = { carpeta: false, ruta: "", archivos: [] };
+    const r = { carpeta: false, ruta: "", url: "", archivos: [] };
     // Estructura actual: OC-<año>/<Cliente>/<MES>/<período>. Ahí hay varias OC juntas: se toman las que llevan su número.
     if (it.mes) {
       const km = it.anio + "|" + it.cliente + "|" + it.mes;
-      if (!(km in porMes)) { const m = carpetaPeriodo(Number(it.anio), it.cliente, Number(it.mes), "", false), lista = []; if (m) listarRecursivo(m.folder, m.ruta, 2, lista); porMes[km] = m ? { ruta: m.ruta, lista } : null; }
+      if (!(km in porMes)) { const m = carpetaPeriodo(Number(it.anio), it.cliente, Number(it.mes), "", false), lista = []; if (m) listarRecursivo(m.folder, m.ruta, 2, lista); porMes[km] = m ? { ruta: m.ruta, lista, folder: m.folder } : null; }
       const m = porMes[km];
       // Cook Master (v8): lo que está en .../<período>/OC-<n> es de esa OC aunque el nombre no lleve el número (remitos); lo suelto en el período, por el número en el nombre
-      if (m) { r.carpeta = true; r.ruta = m.ruta; m.lista.filter((a) => (a.ruta.slice(-("/OC-" + oc).length) === "/OC-" + oc) || (!/\/OC-\d+$/.test(a.ruta) && new RegExp("(^|[^0-9])" + oc + "([^0-9]|$)").test(a.name))).forEach((a) => r.archivos.push(a)); }
+      if (m) { r.carpeta = true; r.ruta = m.ruta; r.url = m.folder.getUrl(); m.lista.filter((a) => (a.ruta.slice(-("/OC-" + oc).length) === "/OC-" + oc) || (!/\/OC-\d+$/.test(a.ruta) && new RegExp("(^|[^0-9])" + oc + "([^0-9]|$)").test(a.name))).forEach((a) => r.archivos.push(a)); }
     }
     const nueva = carpetaOc(Number(it.anio), it.cliente, oc, false);
     if (nueva) { r.carpeta = true; r.ruta = nueva.ruta; listarRecursivo(nueva.folder, nueva.ruta, 2, r.archivos); }
@@ -216,7 +218,7 @@ function carpetas(req) {
 
 // ---------------------------------------------------------------------------------------------------- subir
 // req: {oc, cliente, anio, mes (1-12), periodo ("1ª quincena (1 al 15)" | "Semana 16 al 21"), nombre (sin .pdf),
-//       pdf (base64), tipo: "remitos" | "factura"}
+//       pdf (base64; en v9 los remitos pueden ser JPG/PNG: mime), tipo: "remitos" | "factura"}
 function subir(req) {
   const oc = String(req.oc || "").replace(/\D+/g, "");
   if (!oc) throw new Error("Falta el número de OC.");
@@ -224,20 +226,23 @@ function subir(req) {
   if (!/^\d{4}$/.test(String(req.anio))) throw new Error("Año inválido.");
   const mes = Number(req.mes), periodo = String(req.periodo || "").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 60);
   if (!(mes >= 1 && mes <= 12) || !periodo) throw new Error("Falta el mes o el período de facturación (¿la página es de otra versión? Volvé a cargarla).");
-  const base = String(req.nombre || "").replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]+/g, "_").trim();
+  // v9: los remitos pueden ser fotos (JPG o PNG); la factura siempre es PDF
+  const MIMES = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
+  const mime = req.tipo === "remitos" && MIMES[String(req.mime || "")] ? String(req.mime) : "application/pdf", ext = MIMES[mime];
+  const base = String(req.nombre || "").replace(/\.(pdf|jpe?g|png)$/i, "").replace(/[\\/:*?"<>|]+/g, "_").trim();
   if (!base) throw new Error("Nombre de archivo inválido.");
   // v8: Cook Master guarda en .../<período>/OC-<número>; solo se acepta ese nombre exacto (nunca otra ruta)
   const sub = String(req.subcarpeta || "").trim();
   if (sub && sub !== "OC-" + oc) throw new Error("Subcarpeta inválida.");
   const dest = carpetaPeriodo(Number(req.anio), req.cliente, mes, periodo, true, sub), carpeta = dest.folder;
   // Si ya existe un archivo con ese nombre: una factura se reutiliza; unos remitos se guardan con (2), (3)… (no se borra nada)
-  let nombre = base + ".pdf";
+  let nombre = base + "." + ext;
   if (carpeta.getFilesByName(nombre).hasNext()) {
     if (req.tipo === "factura") { const f = carpeta.getFilesByName(nombre).next(); return { id: f.getId(), nombre: f.getName(), ruta: dest.ruta, url: f.getUrl(), existente: true }; }
-    let k = 2; while (carpeta.getFilesByName(base + " (" + k + ").pdf").hasNext()) k++;
-    nombre = base + " (" + k + ").pdf";
+    let k = 2; while (carpeta.getFilesByName(base + " (" + k + ")." + ext).hasNext()) k++;
+    nombre = base + " (" + k + ")." + ext;
   }
-  const blob = Utilities.newBlob(Utilities.base64Decode(String(req.pdf || "")), "application/pdf", nombre);
+  const blob = Utilities.newBlob(Utilities.base64Decode(String(req.pdf || "")), mime, nombre);
   const f = carpeta.createFile(blob);
   return { id: f.getId(), nombre: f.getName(), ruta: dest.ruta, url: f.getUrl(), existente: false };
 }
@@ -412,13 +417,18 @@ function planillaMarcar(req) {
 
 // ---------------------------------------------------------------------------------------------------- mail
 // req: {para, asunto, cuerpo, adjuntos: [ids de Drive], borrador: true|false}
+// v9: hasta 12 adjuntos; si ya hay un borrador con el mismo asunto y destinatario, no crea otro (devuelve existente: true).
 function enviarMail(req) {
   const para = String(req.para || CONFIG.destinatarios[0] || "").trim().toLowerCase();
   if (!CONFIG.destinatarios.map((d) => d.toLowerCase()).includes(para)) throw new Error("El puente solo puede mandar mails a: " + CONFIG.destinatarios.join(", ") + ".");
   const asunto = String(req.asunto || "").slice(0, 200), cuerpo = String(req.cuerpo || "").slice(0, 5000);
   if (!asunto) throw new Error("Falta el asunto del mail.");
+  if (req.borrador) {
+    const ya = GmailApp.getDrafts().slice(0, 200).some((d) => { const m = d.getMessage(); return m.getSubject() === asunto && m.getTo().toLowerCase().indexOf(para) >= 0; });
+    if (ya) return { para, borrador: true, existente: true, adjuntos: 0, url: "https://mail.google.com/mail/#drafts" };
+  }
   const blobs = [];
-  for (const id of (req.adjuntos || []).slice(0, 6)) {
+  for (const id of (req.adjuntos || []).slice(0, 12)) {
     const f = DriveApp.getFileById(String(id));
     if (!permitido(f)) throw new Error("Un adjunto no está en las carpetas permitidas.");
     blobs.push(f.getBlob());
@@ -427,5 +437,5 @@ function enviarMail(req) {
   if (total > 24 * 1024 * 1024) throw new Error("Los adjuntos pesan más de 24 MB: Gmail no los acepta.");
   const opts = { attachments: blobs, name: CONFIG.remitente };
   if (req.borrador) GmailApp.createDraft(para, asunto, cuerpo, opts); else GmailApp.sendEmail(para, asunto, cuerpo, opts);
-  return { para, borrador: !!req.borrador, adjuntos: blobs.length };
+  return { para, borrador: !!req.borrador, existente: false, adjuntos: blobs.length, url: "https://mail.google.com/mail/#drafts" };
 }

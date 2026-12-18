@@ -15,7 +15,7 @@
   const money = (v) => "$ " + O.fmtMoney(v);
   const RATES = [10.5, 21, 27, 0];
   const mainEl = $("factMain");
-  let key = "", pending = null, replacing = false, busy = false;   // pending: factura leída que todavía no se guardó
+  let key = "", pending = null, replacing = false, busy = false, mailUp = "", mailFail = "";   // pending: factura leída que todavía no se guardó
   let aviso = "";                                                     // error que se muestra una vez, después de volver a dibujar
   const Dt = () => window.Datos;
   const hojaTxt = (c) => (c === "grupol" ? "hoja de Grupo L" : "hoja de Cook Master");
@@ -69,9 +69,95 @@
     h += "</section>";
     // factura
     h += '<section class="card inv-card" id="invCard">' + invoiceHtml(u, bill) + "</section>";
+    h += mailCard(u);
     mainEl.innerHTML = h;
     aviso = "";
-    wire(u, bill);
+    wire(u, bill); wireMail(u);
+  }
+
+  // ---------------------------------------------------------------- mail a Cook Master (v10.3)
+  // Solo depende de lo que hay en la carpeta de la OC en Drive: no hace falta el Excel de despachos ni la fila en la planilla.
+  const GMAIL = "https://mail.google.com/mail/#drafts";
+  const li = (ok, txt) => '<li class="' + (ok === true ? "ok" : ok === false ? "falta" : "") + '">' + txt + "</li>";
+  const link = (x) => (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.nombre) + "</a>" : esc(x.nombre));
+  function mailCard(u) {
+    if (u.cliente !== "cookmaster" || !u.mail) return "";
+    const D = Dt(), m = u.mail, ok = A.bridgeReady(), est = m.estado, err = D.mailError(u.key), viejo = D.mailPuenteViejo();
+    const carpeta = '<b>Mi unidad / ' + esc(m.carpetaRuta) + "</b>";
+    let h = '<section class="card mail-card" id="mailCard"><div class="mail-head"><h3>' + ICON("mail") + "Mail a Cook Master</h3>" +
+      '<span class="chip ' + (est === "borrador" ? "ok" : est === "lista" || est === "cambio" ? "warn" : "") + '">' + esc(window.Mails.texto(m) || "Todavía no") + "</span></div>" +
+      '<p class="hint">Cuando la carpeta de la OC tiene la factura y los remitos, la página deja en Gmail un borrador para ' + esc(m.para) + " con todo adjunto. No se manda solo: lo revisás y lo enviás vos." +
+      (u.excel && !u.excel.ok ? " <b>No hace falta el Excel de despachos.</b>" : "") + "</p>";
+    h += '<ul class="mail-check">' +
+      li(m.factura ? true : false, m.factura ? "Factura: " + link(m.factura) : "Factura: falta. Cargala arriba o ponela en la carpeta de la OC.") +
+      li(m.remitos.length ? true : false, m.remitos.length ? "Remitos (" + m.remitos.length + "): " + m.remitos.map(link).join(" · ")
+        : "Remitos: faltan. Ponelos en " + carpeta + (m.carpetaUrl ? ' (<a href="' + esc(m.carpetaUrl) + '" target="_blank" rel="noopener">abrir en Drive</a>)' : "") + " o usá «Agregar remitos».") +
+      li(est === "borrador" ? true : null, est === "borrador" ? (m.yaMandado ? "Mail enviado." : "Borrador creado en Gmail" + (m.enviado ? " (" + hhmm(m.enviado) + ")" : "") + ".")
+        : est === "cambio" ? "Cambiaron los archivos desde el borrador anterior: se puede crear uno nuevo (el anterior queda en Gmail; borralo vos)."
+        : est === "lista" ? (D.mailBusy() ? "Preparando el borrador…" : "Listo para preparar el borrador.") : "Borrador: todavía no.") + "</ul>";
+    if (m.pesado) h += '<p class="badge warn">Los archivos pesan más de 24 MB: Gmail no los acepta. Sacá alguno de la carpeta.</p>';
+    if (m.excede) h += '<p class="badge warn">Hay más de ' + window.Mails.MAX_ADJ + " archivos: Gmail recibe los primeros " + window.Mails.MAX_ADJ + ".</p>";
+    if (!ok) h += '<p class="badge warn">Configurá el puente a Google en Ajustes para preparar el mail.</p>';
+    else if (viejo) h += '<p class="badge warn">Para preparar los mails hay que actualizar el puente de Google a la versión 9 (INSTRUCCIONES-PUENTE.txt).</p>';
+    else if (!D.mailAuto() && est === "lista") h += '<p class="hint">La preparación automática está apagada en Ajustes: usá el botón.</p>';
+    h += '<p class="err" id="mailErr" role="alert">' + esc(mailFail || err) + '</p><p class="hint" id="mailMsg" role="status">' + esc(mailUp) + "</p>";
+    const dis = D.mailBusy() || mailUp ? " disabled" : "";
+    h += '<div class="row-btns act-bar">';
+    if (window.Mails.pendiente(m) && ok && !viejo) h += '<button type="button" class="btn primary big" id="mailPrep"' + dis + ">" + ICON("mail") + (est === "cambio" ? "Crear borrador nuevo" : "Preparar borrador en Gmail") + "</button>";
+    if (est === "borrador" || est === "cambio") h += '<a class="btn secondary" href="' + GMAIL + '" target="_blank" rel="noopener">' + ICON("mail") + "Abrir borradores de Gmail</a>";
+    if (est === "borrador" && !m.yaMandado) h += '<button type="button" class="btn soft" id="mailSent">' + ICON("check") + "Ya lo mandé</button>";
+    h += "</div>";
+    if (ok) h += '<div class="row-btns"><label class="btn soft' + (mailUp ? " is-busy" : "") + '" id="mailAddLbl">' + ICON("upload") + 'Agregar remitos<input type="file" id="mailAdd" accept="application/pdf,image/*" multiple hidden' + (mailUp ? " disabled" : "") + "></label>" +
+      '<button type="button" class="btn ghost" id="mailRefresh"' + dis + ">" + ICON("rotate") + "Buscar remitos en Drive</button></div>";
+    return h + "</section>";
+  }
+  // Fotos: se achican antes de subir (en el celular una foto pesa varios MB)
+  function achicar(file) {
+    if (!/^image\/(jpeg|png)$/i.test(file.type) || !window.createImageBitmap) return Promise.resolve({ blob: file, mime: file.type || "application/pdf" });
+    return createImageBitmap(file).then((bmp) => {
+      const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      return new Promise((res) => c.toBlob((b) => res(b ? { blob: b, mime: "image/jpeg" } : { blob: file, mime: file.type }), "image/jpeg", 0.82));
+    }).catch(() => ({ blob: file, mime: file.type }));
+  }
+  async function subirRemitos(u, files) {
+    if (mailUp || !files.length) return;
+    const D = Dt(); let n = 0, malos = [];
+    const msg = (t) => { mailUp = t; const el = $("mailMsg"); if (el) el.textContent = t; };
+    msg("Subiendo " + files.length + (files.length === 1 ? " remito…" : " remitos…"));
+    for (const f of files) {
+      try {
+        const a = await achicar(f);
+        await D.subirRemito(u, "Remito OC " + u.oc.numero + " " + f.name.replace(/\.[a-z0-9]+$/i, "").slice(0, 40), a.mime, await A.blobToBase64(a.blob));
+        n++; msg("Subidos " + n + " de " + files.length + "…");
+      } catch (e) { malos.push(f.name + ": " + (e.message || e)); }
+    }
+    mailUp = "";
+    mailFail = malos.length ? "No se pudo subir: " + malos.join(" · ") : "";
+    if (n) A.toast(n + (n === 1 ? " remito subido ✔" : " remitos subidos ✔"));
+    await D.syncCarpetas([u.oc]);                   // vuelve a mirar la carpeta (y prepara el borrador si ya está todo)
+    render();
+  }
+  function wireMail(u) {
+    const D = Dt(), prep = $("mailPrep"), sent = $("mailSent"), add = $("mailAdd"), ref = $("mailRefresh");
+    const fail = (e) => { const el = $("mailErr"); if (el) el.textContent = e.message || String(e); };
+    if (prep) prep.addEventListener("click", async () => {
+      prep.disabled = true; $("mailErr").textContent = "";
+      try { const r = await D.prepararBorrador(u); A.toast(r.existente ? "Ya había un borrador igual en Gmail ✔" : "Borrador listo en Gmail ✔"); }
+      catch (e) { fail(e); prep.disabled = false; }
+    });
+    if (sent) sent.addEventListener("click", async () => {
+      if (!(await A.askConfirm("¿Ya mandaste el mail de la OC " + u.oc.numero + "? Se anota en la página y, si la factura está en la planilla, se completa REMITOS ENV y FC (MAIL O PORTAL).", "Sí, ya lo mandé", "Todavía no"))) return;
+      sent.disabled = true;
+      try { const r = await D.marcarEnviado(u); A.toast(r.planilla ? "Anotado en la planilla ✔" : "Anotado. En la planilla no se completó: " + r.motivo + "."); }
+      catch (e) { fail(e); sent.disabled = false; }
+    });
+    if (add) add.addEventListener("change", () => { const fs = [...add.files]; add.value = ""; subirRemitos(u, fs); });
+    if (ref) ref.addEventListener("click", async () => {
+      ref.disabled = true; mailUp = "Mirando la carpeta de la OC…"; render();
+      try { await D.syncCarpetas([u.oc]); } finally { mailUp = ""; render(); }
+    });
   }
 
   function ivaSelect(i, iva) {
@@ -140,7 +226,7 @@
         '<p class="hint" style="margin-top:10px">Al guardar: el PDF va a <b>Mi unidad / ' + esc(P.folderPath(u.cliente, u.periodo, u.oc.numero)) + "</b> y se agrega una fila nueva en la planilla de Facturación (" + hojaTxt(u.cliente) + ").</p>" +
         (yaFacturada ? '<p class="badge warn">⚠ Según la planilla, esta OC y período ya tiene la factura N.º ' + esc(nros(H.activas)) + " (" + money(H.total) + "). Guardá esta solo si es una nota de crédito o un reemplazo.</p>" : "") +
         '<ol class="steps-run" id="invSteps" hidden></ol><p class="err" id="invErr" role="alert"></p>' +
-        '<div class="row-btns"><button type="button" class="btn primary big" id="invSave">' + ICON("check") + "Guardar factura</button>" +
+        '<div class="row-btns act-bar"><button type="button" class="btn primary big" id="invSave">' + ICON("check") + "Guardar factura</button>" +
         '<button type="button" class="btn secondary" id="invOther">Elegir otro archivo</button>' +
         (f || yaFacturada ? '<button type="button" class="btn ghost" id="invCancel">Cancelar</button>' : "") + "</div>" + planillaBox(u);
       return h;
@@ -165,7 +251,7 @@
       return h;
     }
     const enCarpeta = Dt().facturasEnCarpeta(u);
-    h += '<label class="dropzone" id="invDrop"><svg class="i big"><use href="#i-upload"/></svg><strong>Cargá la factura (PDF de ARCA)</strong><small>Tocá acá o arrastrá el archivo. Se lee el número, la fecha y los importes.</small><input type="file" id="invFile" accept="application/pdf,.pdf" hidden></label><p class="err" id="invErr" role="alert"></p>';
+    h += '<label class="dropzone" id="invDrop"><svg class="i big"><use href="#i-upload"/></svg><strong>Cargá la factura (PDF de ARCA)</strong><small>' + (window.matchMedia && matchMedia("(pointer: coarse)").matches ? "Tocá acá para elegir el PDF de la factura." : "Tocá acá o arrastrá el archivo.") + ' Se lee el número, la fecha y los importes.</small><input type="file" id="invFile" accept="application/pdf,.pdf" hidden></label><p class="err" id="invErr" role="alert"></p>';
     if (enCarpeta.length) h += '<p class="hint">En la carpeta de la OC ya hay: ' + esc(enCarpeta.map((x) => x.label + " " + x.short).join(" · ")) + ".</p>";
     if (H && H.estado === "anulada" && !f) h += '<p class="badge warn">⚠ Según la planilla, la factura N.º ' + esc(nros(H.anuladas)) + " de este período se anuló con una nota de crédito: falta cargar la nueva.</p>";
     if (replacing) h += '<div class="row-btns"><button type="button" class="btn ghost" id="invCancel">Cancelar</button></div>';
@@ -273,6 +359,7 @@
       pending = null; replacing = false;
       await addRow(u, fact, step);
       A.toast("Factura guardada y cargada en la planilla ✔");
+      if (u.cliente === "cookmaster") Dt().syncCarpetas([u.oc]);       // para ver la factura y los remitos de la carpeta (y armar el borrador del mail)
     } catch (e) {
       console.error(e);
       if (pending) {                                                   // no se pudo guardar en Drive: se puede reintentar
@@ -300,8 +387,8 @@
   // ---------------------------------------------------------------- inicio
   A.on("view", (e) => {
     if (e.view !== "factura") return;
-    if (e.arg !== key) { key = e.arg; pending = null; replacing = false; }
+    if (e.arg !== key) { key = e.arg; pending = null; replacing = false; mailFail = ""; }
     render();
   });
-  A.on("datos", () => { if (!busy) render(); });
+  A.on("datos", () => { if (!busy && !mailUp) render(); });
 })();

@@ -8,7 +8,7 @@
 (() => {
   "use strict";
   const A = window.App, P = window.Period, F = window.Flujo, $ = (id) => document.getElementById(id);
-  const esc = A.esc;
+  const esc = A.esc, ICON = (n) => '<svg class="i"><use href="#i-' + n + '"/></svg>';
   let vista = "ahora", cliente = "todos";
   const hhmm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
   const mesNombre = (m) => P.MESES[m - 1].charAt(0) + P.MESES[m - 1].slice(1).toLowerCase();
@@ -19,10 +19,27 @@
     if (b === "fila") return '<button type="button" class="btn soft next-btn" data-go="factura" data-unit="' + k + '">Agregar a la planilla</button>';
     return '<button type="button" class="btn ' + (u.excel && u.excel.ok ? "primary" : "soft") + ' next-btn" data-go="factura" data-unit="' + k + '">Cargar factura</button>';
   }
+  // Mail a Cook Master: remitos + factura en la carpeta de la OC → borrador en Gmail (mails.js)
+  function mailChip(u) {
+    const m = u.mail; if (!m || m.estado === "sin-mail" || m.estado === "falta-factura") return "";
+    const cls = m.estado === "borrador" ? "hecho" : m.estado === "falta-remitos" ? "falta" : "listo";
+    return '<span class="step ' + cls + '" title="Mail a Cook Master">' + ICON("mail") + esc(window.Mails.texto(m)) + "</span>";
+  }
+  function mailStrip(D) {
+    const el = $("homeMail"), listos = D.units().filter((u) => u.mail && u.mail.estado === "borrador" && !u.mail.yaMandado && F.esActual(u, new Date())), pend = D.mailsPendientes();
+    const ok = A.bridgeReady();
+    el.hidden = !ok || !(listos.length || pend.length || D.mailPuenteViejo());
+    if (el.hidden) return;
+    el.innerHTML = D.mailPuenteViejo() ? '<span>' + ICON("mail") + "Para preparar los mails hay que actualizar el puente de Google a la versión 9.</span>"
+      : (listos.length ? '<span>' + ICON("mail") + "<i><b>" + listos.length + "</b> " + (listos.length === 1 ? "borrador listo en Gmail para revisar y mandar." : "borradores listos en Gmail para revisar y mandar.") + '</i></span><a class="btn soft small" href="https://mail.google.com/mail/#drafts" target="_blank" rel="noopener">Abrir Gmail</a>' : "") +
+        (pend.length ? '<span>' + ICON("mail") + "<i><b>" + pend.length + "</b> " + (pend.length === 1 ? "mail para preparar." : "mails para preparar.") + '</i></span><button type="button" class="btn primary small" id="homeMailGo"' + (D.mailBusy() ? " disabled" : "") + ">" + (D.mailBusy() ? "Preparando…" : "Preparar borradores") + "</button>" : "");
+    const go = $("homeMailGo");
+    if (go) go.addEventListener("click", async () => { go.disabled = true; for (const u of D.mailsPendientes()) { try { await D.prepararBorrador(u); } catch (e) { A.showMessage("Mail de la OC " + u.oc.numero + ": " + (e.message || e)); break; } } });
+  }
   function perRow(u) {
     const g = u.cliente === "grupol";
     return '<div class="per-row' + (u.progreso.completa ? " done" : "") + '"><span class="per-name">' + esc(P.text(u.periodo) + "/" + u.periodo.month) + " <small>" + esc(g ? "semana" : u.periodo.label) + "</small></span>" + rowButton(u) +
-      '<div class="steps">' + u.progreso.pasos.map((s) => '<span class="step ' + s.estado + '" title="' + esc(s.texto) + '">' + esc(s.id === "factura" && (s.estado !== "falta" || u.hoja && u.hoja.filas.length) ? s.texto : s.label) + "</span>").join("") + "</div></div>";
+      '<div class="steps">' + u.progreso.pasos.map((s) => '<span class="step ' + s.estado + '" title="' + esc(s.texto) + '">' + esc(s.id === "factura" && (s.estado !== "falta" || u.hoja && u.hoja.filas.length) ? s.texto : s.label) + "</span>").join("") + mailChip(u) + "</div></div>";
   }
   function card(us) {
     const u0 = us[0], oc = u0.oc, g = u0.cliente === "grupol";
@@ -69,11 +86,12 @@
     syncBtn.classList.toggle("is-busy", D.busy()); syncBtn.disabled = D.busy();
     syncBtn.lastElementChild.textContent = D.busy() ? "Buscando en Drive…" : "Buscar OC en Drive";
     const pl = D.planilla && D.planilla();
+    mailStrip(D);
     const sheet = $("homeSheet");
     sheet.hidden = !(pl && pl.url);
     if (pl && pl.url) sheet.href = pl.url;
     // lista: OC agrupadas por mes, con sus períodos
-    const shown = all.filter((u) => (cliente === "todos" || u.cliente === cliente) && (vista === "todas" || (vista === "ahora" ? F.esActual(u, today) : !u.progreso.completa)));
+    const shown = all.filter((u) => (cliente === "todos" || u.cliente === cliente) && (vista === "todas" || (vista === "mail" ? !!u.mail && ["lista", "cambio", "falta-remitos"].includes(u.mail.estado) : vista === "ahora" ? F.esActual(u, today) : !u.progreso.completa)));
     const meses = [];
     shown.forEach((u) => {
       let m = meses[meses.length - 1];
@@ -87,7 +105,7 @@
     $("ocEmptyHome").hidden = !empty;
     if (empty) {
       $("ocEmptyTitle").textContent = !A.bridgeReady() ? "Falta conectar Google Drive." : D.busy() ? "Buscando las OC en Drive…"
-        : vista === "pendientes" ? "No quedan facturas por cargar ✔" : vista === "ahora" ? "No hay OC para este período." : "No hay OC en los meses leídos de Drive.";
+        : vista === "mail" ? "No hay mails pendientes ✔" : vista === "pendientes" ? "No quedan facturas por cargar ✔" : vista === "ahora" ? "No hay OC para este período." : "No hay OC en los meses leídos de Drive.";
       $("ocEmptySub").textContent = !A.bridgeReady() ? "En Ajustes poné la dirección y la clave del puente de Google (INSTRUCCIONES-PUENTE.txt)."
         : vista === "pendientes" ? "Todas las OC de los meses leídos tienen su factura en la planilla."
         : "Se buscan en Compartido conmigo / Facturacion / " + mesNombre(cm.periodo.month) + " / Cook Master y Grupo L. Tocá «Buscar OC en Drive» para volver a mirar.";

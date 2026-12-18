@@ -551,6 +551,31 @@ body:not(.auth-locked) > #authScreen { display: none; }
 .sede-row { flex-wrap: wrap; align-items: flex-end; margin: 10px 0 4px; }
 .row-btns .btn .i:last-child:not(:first-child) { margin-left: 2px; }
 
+/* ---------- Mail a Cook Master (v10.3) ---------- */
+.step .i { width: 13px; height: 13px; }
+.step.falta { background: #f3eee8; color: var(--muted); }
+.mail-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--wine-soft); font-size: 14px; }
+.mail-strip[hidden] { display: none; }
+.mail-strip span { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; }
+.mail-strip i { font-style: normal; min-width: 0; }
+.mail-strip .i { width: 18px; height: 18px; color: var(--wine); flex: none; }
+.mail-card { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; }
+.mail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.mail-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.mail-head .chip { align-self: center; }
+.mail-check { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; font-size: 14px; }
+.mail-check li { display: flex; gap: 9px; align-items: flex-start; overflow-wrap: anywhere; }
+.mail-check li::before { content: ""; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; border: 2px solid #d5c9bb; flex: none; }
+.mail-check li.ok::before { border-color: var(--ok); background: var(--ok); box-shadow: inset 0 0 0 3px #fff; }
+.mail-check li.falta::before { border-color: var(--warn); }
+.mail-check a { color: var(--wine); font-weight: 600; }
+label.btn { cursor: pointer; }
+label.btn.is-busy { opacity: .5; pointer-events: none; }
+.check-row { display: flex; gap: 12px; align-items: flex-start; margin: 12px 0 4px; cursor: pointer; }
+.check-row input { width: 22px; height: 22px; margin-top: 2px; flex: none; accent-color: var(--wine); }
+.check-row span { display: flex; flex-direction: column; gap: 2px; font-size: 14.5px; }
+.check-row small { color: var(--muted); font-size: 12.5px; }
+
 /* ---------- Aviso flotante ---------- */
 .toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; background: #2a221e; color: #fff; padding: 11px 16px; border-radius: 12px; font-size: 14px; font-weight: 600; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); max-width: calc(100vw - 32px); display: flex; gap: 12px; align-items: center; animation: view-in .2s ease-out; }
 .toast button { background: transparent; border: 0; color: #f0c36b; font-weight: 700; cursor: pointer; padding: 4px; }
@@ -596,5 +621,18 @@ body:not(.auth-locked) > #authScreen { display: none; }
   .bill-totals div { min-width: 0; width: 100%; }
   .bill-totals .tot { font-size: 19px; }
   .dlg-head { padding: 14px 16px 10px; }
+}
+/* Celular: botones fáciles de tocar y la acción principal siempre a la vista, abajo */
+@media (max-width: 640px) {
+  .btn, .seg.small-seg .seg-btn { min-height: 46px; }
+  .next-btn { min-height: 44px; padding: 8px 14px; font-size: 13.5px; }
+  .per-row { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 0; }
+  .per-row .next-btn { width: 100%; }
+  .step { font-size: 12.5px; padding: 5px 10px 5px 8px; }
+  .mail-card { padding: 14px 12px; }
+  .mail-strip .btn { width: 100%; }
+  .row-btns.act-bar { position: sticky; bottom: 0; z-index: 5; margin: 12px -12px -14px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #fff 22%); border-radius: 0 0 14px 14px; }
+  .dropzone { padding: 30px 16px; }
+  .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
