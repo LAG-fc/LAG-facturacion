@@ -1,5 +1,13 @@
-FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.4
+FACTURACIÓN LAG · LAG PANIFICADOS SRL — versión 10.5
 =====================================================
+
+NOVEDADES v10.5 · PANTALLA MÁS GRANDE, OC EN FILAS Y TEXTO EN NEGRO
+- En la computadora la página se ve más grande (como con el zoom del navegador al 125 %). En el celular no cambia.
+- En Inicio, la lista de órdenes de compra ahora es una lista vertical: cada OC ocupa una fila, con el número y la
+  sede a la izquierda y, a la derecha, cada período con su estado (Excel, factura, mail) y el botón para seguir.
+- Los textos que estaban en gris ahora están en negro, para que se lean mejor.
+- No hay que tocar el puente de Google ni las reglas de Firebase.
+- Archivos CAMBIADOS: styles.css, app.js, index.html, sw.js, LEEME-PUBLICAR.txt. No hay archivos nuevos.
 
 NOVEDADES v10.4 · SIEMPRE 5 FILAS EN BLANCO EN LA PLANILLA DE FACTURACIÓN
 - Cada vez que la página agrega una factura en la planilla "Facturación" (hoja de Grupo L o de Cook Master), se
